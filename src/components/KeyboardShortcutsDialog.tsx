@@ -31,32 +31,32 @@ export function KeyboardShortcutsDialog({
 }: KeyboardShortcutsDialogProps) {
   const shortcutGroups: ShortcutGroup[] = [
     {
-      title: 'Pit Selection',
+      title: 'Choosing a pit',
       shortcuts: [
         {
           keys: ['1', '2', '3', '4', '5', '6'],
-          description: "Select Player 1's pits (left to right)",
+          description: 'Your pits, in sowing order: 1 is where your stones start',
         },
         ...(gameMode === 'vsHuman'
           ? [
               {
-                keys: ['7', '8', '9', '10', '11', '12'],
-                description: "Select Player 2's pits (left to right)",
+                keys: ['7', '8', '9'],
+                description: "Player 2's first three pits, in sowing order",
               },
             ]
           : []),
       ],
     },
     {
-      title: 'Navigation',
+      title: 'Moving between pits',
       shortcuts: [
         {
-          keys: ['←', '→'],
-          description: 'Navigate between valid pits',
+          keys: ['←', '→', '↑', '↓'],
+          description: 'Step through the pits you can play',
         },
         {
           keys: ['Enter', 'Space'],
-          description: 'Confirm move on highlighted pit',
+          description: 'Play the selected pit',
         },
         {
           keys: ['Esc'],
@@ -65,12 +65,17 @@ export function KeyboardShortcutsDialog({
       ],
     },
     {
-      title: 'Game Controls',
+      title: 'Game',
       shortcuts: [
         {
           keys: ['U'],
-          description: 'Undo last move',
+          description: 'Undo your last move',
           condition: 'When available',
+        },
+        {
+          keys: ['H'],
+          description: 'Hint',
+          condition: 'Against a character, on your turn',
         },
         {
           keys: ['N'],
@@ -127,9 +132,10 @@ export function KeyboardShortcutsDialog({
           <div className="space-y-2">
             <h3 className="text-base font-semibold text-foreground">On the board</h3>
             <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              <li>A thin sagebrush ring marks the pits you can play.</li>
-              <li>A thicker ring shows the pit under the pointer or the keyboard selection.</li>
-              <li>Hover over a pit to preview whether it gives a capture or another turn.</li>
+              <li>A thin ivory rim marks the pit under the pointer or the keyboard selection.</li>
+              <li>A dashed rim shows where that pit's last stone would land.</li>
+              <li>A brass ring marks the pit Hint suggests.</li>
+              <li>A brass dot beside a count marks the pit played last.</li>
             </ul>
           </div>
         </div>

@@ -1,141 +1,209 @@
-// Mancala board: a carved wooden board, six pits a side, a store at each end
+// Mancala board: one carved hardwood plank, six hollowed pits a side and a store at each end.
+// Wide screens lay it across; narrow phones stand it up (stores at top and bottom, your pits
+// in the right-hand column), so sowing runs counter-clockwise either way.
 
-import { useState, useCallback } from 'react'
-import { Pit } from './Pit'
-import { Store } from './Store'
-import type { Board as BoardType, Player } from '@/types/mancala.types'
-import { P1_PITS, P2_PITS, P1_STORE, P2_STORE, simulateMove } from '@/lib/mancalaRules'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { Stones } from './Stones'
+import { cn } from '@/lib/utils'
+import type { Board as BoardType, Move, Player } from '@/types/mancala.types'
+import { P1_STORE, P2_STORE, simulateMove } from '@/lib/mancalaRules'
+import type { SowFrame } from '@/lib/sowing'
+import { pitNumber } from '@/lib/pitNumber'
 
 interface BoardProps {
+  /** The real position, used for previews */
   board: BoardType
+  /** The counts to draw (an animation frame while sowing); the board's own by default */
+  pits?: number[]
+  frame?: SowFrame | null
   currentPlayer: Player
-  validMoves: number[]
+  /** Pits the side to move may play right now; empty while the opponent moves */
+  playable: number[]
   onPitClick: (pitIndex: number) => void
-  isAIThinking: boolean
-  isAnimating?: boolean
-  playerName: string
-  gameMode: 'vsAI' | 'vsHuman' | 'tutorial'
-  isReducedMotion?: boolean
-  activePit?: number | null
-  opponentName?: string
-  /** Pit suggested by Hint, marked with a static ring until the board changes. */
+  lastMove?: Move | null
+  /** Pit suggested by Hint, ringed until the board changes */
   hintPit?: number | null
+  activePit?: number | null
+  finished?: boolean
+  winner?: Player | null
+  youLabel?: string
+  opponentLabel?: string
+  /** Owner names for pit labels: "Your", "Bentley's" */
+  youOwner?: string
+  opponentOwner?: string
+  /** Shown in the line under the board when no preview is showing */
+  idleNote?: string
+  /** A smaller board inside a dialog (the tutorial) */
+  compact?: boolean
 }
 
-interface PreviewData {
-  affectedPits: number[]
-  stoneCounts: Record<number, number>
-  lastPit: number
-  extraTurn: boolean
-  willCapture: boolean
-  capturedStones: number
+/** Grid places for both layouts. Across: stores left and right. Upright: stores top and bottom. */
+function placement(pitIndex: number): CSSProperties {
+  if (pitIndex === P1_STORE) return { '--h-area': '1 / 8 / 3 / 9', '--v-area': '1 / 1 / 2 / 3' } as CSSProperties
+  if (pitIndex === P2_STORE) return { '--h-area': '1 / 1 / 3 / 2', '--v-area': '8 / 1 / 9 / 3' } as CSSProperties
+  if (pitIndex < 7) {
+    const col = pitIndex + 2
+    const row = 7 - pitIndex
+    return { '--h-area': `2 / ${col}`, '--v-area': `${row} / 2` } as CSSProperties
+  }
+  return { '--h-area': `1 / ${14 - pitIndex}`, '--v-area': `${pitIndex - 5} / 1` } as CSSProperties
 }
 
 export function Board({
   board,
+  pits = board.pits,
+  frame = null,
   currentPlayer,
-  validMoves,
+  playable,
   onPitClick,
-  isAIThinking,
-  isAnimating = false,
-  playerName,
-  gameMode,
-  isReducedMotion = false,
-  activePit = null,
-  opponentName = 'Opponent',
+  lastMove = null,
   hintPit = null,
+  activePit = null,
+  finished = false,
+  winner = null,
+  youLabel = 'You',
+  opponentLabel = 'Opponent',
+  youOwner = 'Your',
+  opponentOwner = "Opponent's",
+  idleNote = '',
+  compact = false,
 }: BoardProps) {
-  const [hoveredPit, setHoveredPit] = useState<number | null>(null)
-  const [previewData, setPreviewData] = useState<PreviewData | null>(null)
+  const [previewPit, setPreviewPit] = useState<number | null>(null)
+  const pitRefs = useRef<Record<number, HTMLButtonElement | null>>({})
+  // Arrow keys pick a pit; focus follows, so the preview and the screen reader follow too
+  useEffect(() => {
+    if (activePit !== null) pitRefs.current[activePit]?.focus()
+  }, [activePit])
+  const preview =
+    previewPit !== null && playable.includes(previewPit)
+      ? simulateMove(board, previewPit, currentPlayer)
+      : null
+  const previewFor = preview ? previewPit : null
 
-  const isPitClickable = useCallback(
-    (pitIndex: number) => validMoves.includes(pitIndex) && !isAIThinking && !isAnimating,
-    [validMoves, isAIThinking, isAnimating]
-  )
+  const storeOf = (player: Player) => (player === 1 ? P1_STORE : P2_STORE)
+  let previewNote = ''
+  if (preview && previewFor !== null) {
+    const name = `Pit ${pitNumber(previewFor)}`
+    const landsOnOwnSide = (preview.lastPit < 7) === (currentPlayer === 1)
+    const otherOwner = currentPlayer === 1 ? opponentOwner : youOwner
+    previewNote = preview.willCapture
+      ? `${name}: captures ${preview.capturedStones}`
+      : preview.extraTurn
+        ? `${name}: last stone in your store, extra turn`
+        : `${name}: last stone lands in ${landsOnOwnSide ? 'your' : otherOwner} pit ${pitNumber(preview.lastPit)}`
+  }
 
-  const handlePitHover = useCallback(
-    (pitIndex: number | null) => {
-      if (pitIndex === null || !isPitClickable(pitIndex)) {
-        setHoveredPit(null)
-        setPreviewData(null)
-        return
-      }
-      setHoveredPit(pitIndex)
-      setPreviewData(simulateMove(board, pitIndex, currentPlayer))
-    },
-    [isPitClickable, board, currentPlayer]
-  )
+  const gatherTarget = (pitIndex: number): Player => {
+    if (frame?.gatherTo) return frame.gatherTo
+    return pitIndex < 7 ? 1 : 2
+  }
 
-  const renderPit = (pitIndex: number, label: string) => (
-    <Pit
-      key={pitIndex}
-      stones={board.pits[pitIndex]}
-      pitIndex={pitIndex}
-      isClickable={isPitClickable(pitIndex)}
-      isHighlighted={validMoves.includes(pitIndex) && !isAIThinking}
-      onClick={() => onPitClick(pitIndex)}
-      onHover={handlePitHover}
-      label={label}
-      isPreviewActive={hoveredPit !== null}
-      willReceiveStone={previewData?.affectedPits.includes(pitIndex) || false}
-      previewStoneCount={previewData?.stoneCounts[pitIndex] || 0}
-      isLastPit={previewData?.lastPit === pitIndex}
-      isReducedMotion={isReducedMotion}
-      isKeyboardActive={activePit === pitIndex}
-      isHint={hintPit === pitIndex}
-    />
-  )
+  const renderPit = (pitIndex: number) => {
+    const side: Player = pitIndex < 7 ? 1 : 2
+    const count = pits[pitIndex]
+    const isPlayable = playable.includes(pitIndex)
+    const receives = preview?.stoneCounts[pitIndex] ?? 0
+    const isHint = hintPit === pitIndex
+    const owner = side === 1 ? youOwner : opponentOwner
+    const label = `${owner} pit ${pitNumber(pitIndex)}, ${count} ${count === 1 ? 'stone' : 'stones'}${
+      isHint ? ', suggested by hint' : ''
+    }`
+    return (
+      <button
+        key={pitIndex}
+        ref={element => {
+          pitRefs.current[pitIndex] = element
+        }}
+        type="button"
+        className="pit"
+        data-side={side}
+        data-playable={isPlayable || undefined}
+        data-active={activePit === pitIndex || undefined}
+        data-landing-preview={previewFor !== null && preview?.lastPit === pitIndex ? 'true' : undefined}
+        style={placement(pitIndex)}
+        disabled={!isPlayable}
+        aria-label={label}
+        onClick={() => onPitClick(pitIndex)}
+        onPointerEnter={event => event.pointerType === 'mouse' && setPreviewPit(pitIndex)}
+        onPointerLeave={() => setPreviewPit(current => (current === pitIndex ? null : current))}
+        onFocus={() => setPreviewPit(pitIndex)}
+        onBlur={() => setPreviewPit(current => (current === pitIndex ? null : current))}
+      >
+        <span className={cn('hollow', isHint && 'arcade-hint')} data-gather-to={gatherTarget(pitIndex)}>
+          <Stones
+            count={count}
+            seed={pitIndex + 1}
+            perLayer={12}
+            spreadX={29}
+            spreadY={27}
+            max={36}
+            landing={frame?.landed === pitIndex ? frame.added : 0}
+            lifting={frame?.from === pitIndex ? frame.lifted : 0}
+            gathering={frame?.gathering.includes(pitIndex) ?? false}
+          />
+        </span>
+        <span className="count" data-last={lastMove?.pitIndex === pitIndex || undefined}>
+          {count}
+          {receives > 0 && <span className="count-plus">+{receives}</span>}
+        </span>
+      </button>
+    )
+  }
 
-  const previewNote = previewData
-    ? previewData.willCapture
-      ? `Captures ${previewData.capturedStones}`
-      : previewData.extraTurn
-        ? 'Go again'
-        : 'Regular move'
-    : ''
+  const renderStore = (player: Player) => {
+    const index = storeOf(player)
+    const count = pits[index]
+    const label = player === 1 ? youLabel : opponentLabel
+    const won = finished && winner === player
+    const receives = preview?.stoneCounts[index] ?? 0
+    return (
+      <div
+        key={index}
+        className="store"
+        data-side={player}
+        data-won={won || undefined}
+        data-landing-preview={previewFor !== null && preview?.lastPit === index ? 'true' : undefined}
+        style={placement(index)}
+        role="img"
+        aria-label={`${label} store, ${count} ${count === 1 ? 'stone' : 'stones'}${won ? ', winner' : ''}`}
+      >
+        <span className="store-label">{label}</span>
+        <span className="hollow">
+          <Stones
+            count={count}
+            seed={index + 1}
+            perLayer={16}
+            spreadX={24}
+            spreadY={32}
+            max={60}
+            landing={frame?.landed === index ? frame.added : 0}
+          />
+        </span>
+        <span className="count">
+          {count}
+          {receives > 0 && <span className="count-plus">+{receives}</span>}
+        </span>
+      </div>
+    )
+  }
 
-  const hintText = hintPit !== null ? `Hint: pit ${hintPit < 6 ? hintPit + 1 : 12 - hintPit + 1}` : ''
+  const pitOrder = [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12]
 
   return (
-    <div className="w-full">
-      <div className="arcade-board mx-auto rounded-2xl border-[3px] border-[#5c3d21] bg-[#7a5230] p-1 sm:border-[7px] sm:p-3">
-        <div className="grid grid-cols-[1.75rem_repeat(6,minmax(0,1fr))_1.75rem] grid-rows-2 gap-x-[2px] gap-y-2 sm:grid-cols-[4.5rem_repeat(6,minmax(0,1fr))_4.5rem] sm:gap-x-2 sm:gap-y-3">
-          <Store
-            className="col-start-1 row-span-2 row-start-1"
-            stones={board.pits[P2_STORE]}
-            player={2}
-            isCurrentPlayer={currentPlayer === 2}
-            label={gameMode === 'vsHuman' ? 'Player 2' : opponentName}
-            isReducedMotion={isReducedMotion}
-          />
-
-          {[...P2_PITS].reverse().map((pitIndex, i) => (
-            <div key={pitIndex} className="row-start-1 min-w-0" style={{ gridColumnStart: i + 2 }}>
-              {renderPit(pitIndex, `${12 - pitIndex + 1}`)}
-            </div>
-          ))}
-
-          {P1_PITS.map((pitIndex, i) => (
-            <div key={pitIndex} className="row-start-2 min-w-0" style={{ gridColumnStart: i + 2 }}>
-              {renderPit(pitIndex, `${pitIndex + 1}`)}
-            </div>
-          ))}
-
-          <Store
-            className="col-start-8 row-span-2 row-start-1"
-            stones={board.pits[P1_STORE]}
-            player={1}
-            isCurrentPlayer={currentPlayer === 1}
-            label={playerName}
-            isReducedMotion={isReducedMotion}
-          />
-        </div>
+    <div className="mancala-wrap" data-compact={compact || undefined}>
+      <div
+        className="mancala-board"
+        role="group"
+        aria-label="Mancala board"
+        data-turn={finished ? undefined : currentPlayer}
+      >
+        {renderStore(2)}
+        {pitOrder.map(renderPit)}
+        {renderStore(1)}
       </div>
-      <p className="mt-2 h-5 text-center text-sm text-muted-foreground" aria-hidden="true">
-        {hoveredPit !== null ? previewNote : hintText}
-      </p>
-      <p className="sr-only" aria-live="polite">
-        {hintText}
+      <p className="mancala-note" aria-hidden="true">
+        {previewNote || idleNote}
       </p>
     </div>
   )

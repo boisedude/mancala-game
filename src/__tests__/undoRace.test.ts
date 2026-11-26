@@ -1,4 +1,4 @@
-// Undo must not be possible while a move is being animated, and must roll back the history.
+// Undo must not be possible while stones are being sown, and must roll back the history.
 
 import { renderHook, act } from '@testing-library/react'
 import { useMancalaGame } from '@/hooks/useMancalaGame'
@@ -42,11 +42,15 @@ describe('undo and animation', () => {
     await act(async () => {
       vi.advanceTimersByTime(3000)
     })
-    // The AI move must have landed on a coherent board: total stones conserved and history has 2 moves
+    // The AI move must have landed on a coherent board: total stones conserved, and the player's
+    // move still stands, followed by the opponent's (more than one if it earned extra turns)
     const total = result.current.gameState.board.pits.reduce((a, b) => a + b, 0)
     expect(total).toBe(48)
-    expect(result.current.gameState.moveHistory).toHaveLength(2)
-    expect(result.current.gameState.board.pits[0]).toBe(0)
+    const history = result.current.gameState.moveHistory
+    expect(history.length).toBeGreaterThanOrEqual(2)
+    expect(history[0].player).toBe(1)
+    expect(history.slice(1).every(move => move.player === 2)).toBe(true)
+    expect(history[0].pitIndex).toBe(0)
     // After the opponent's move it must be the player's turn again (unless it was an extra turn)
     const last = result.current.gameState.lastMove!
     expect(result.current.gameState.currentPlayer).toBe(last.extraTurn ? 2 : 1)

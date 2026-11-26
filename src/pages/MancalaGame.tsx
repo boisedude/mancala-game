@@ -2,8 +2,11 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Board } from '@/components/Board'
+import { pitNumber } from '@/lib/pitNumber'
 import { GameControls } from '@/components/GameControls'
 import { LeaderboardDialog } from '@/components/LeaderboardDialog'
+import { AchievementsDialog } from '@/components/AchievementsDialog'
+import { GameHistoryDialog } from '@/components/GameHistoryDialog'
 import { VictoryDialog } from '@/components/VictoryDialog'
 import { ContinueGameDialog } from '@/components/ContinueGameDialog'
 import { Tutorial } from '@/components/Tutorial'
@@ -11,8 +14,6 @@ import { HowToPlayDialog } from '@/components/HowToPlayDialog'
 import { KeyboardShortcutsDialog } from '@/components/KeyboardShortcutsDialog'
 import { AriaAnnouncer } from '@/components/AriaAnnouncer'
 import { SettingsDialog } from '@/components/SettingsDialog'
-import { GameStatistics } from '@/components/GameStatistics'
-import { MoveHistory } from '@/components/MoveHistory'
 import { OpponentChip } from '@/components/OpponentChip'
 import { ConfirmSwitchDialog } from '@/components/ConfirmSwitchDialog'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,7 @@ import { useGamePersistence } from '@/hooks/useGamePersistence'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { useKeyboardControls } from '@/hooks/useKeyboardControls'
 import { useAchievements } from '@/hooks/useAchievements'
-import { useGameSettings } from '@/hooks/useGameSettings'
+import { useGameSettings, ANIMATION_SPEED_MS } from '@/hooks/useGameSettings'
 import { useHapticFeedback } from '@/hooks/useHapticFeedback'
 import { useCharacterSelection, getCharacterIdFromUrl, getDifficultyFromUrl } from '@/hooks/useCharacterSelection'
 import { AchievementToast } from '@/components/AchievementToast'
@@ -31,17 +32,20 @@ import { P1_STORE, P2_STORE } from '@/lib/mancalaRules'
 import { STORAGE_KEYS } from '@/lib/storageKeys'
 import { requestHint } from '@/lib/aiClient'
 import { UI_TIMING } from '@/lib/constants'
-import type { Board as BoardState, Difficulty, GameMode } from '@/types/mancala.types'
+import type { Board as BoardState, Difficulty, GameMode, GameState, Move } from '@/types/mancala.types'
 import { ArrowLeftIcon, VolumeIcon, VolumeOffIcon, HelpIcon } from '@shared/icons'
 import type { SavedGame } from '@/hooks/useGamePersistence'
 
 export default function MancalaGame() {
   const [initialDifficulty] = useState<Difficulty>(() => getDifficultyFromUrl() ?? 'medium')
-  const { settings, updateSetting, resetSettings, getAnimationDelay } = useGameSettings()
+  const { settings, updateSetting, resetSettings } = useGameSettings()
   const { vibrate } = useHapticFeedback(settings.hapticFeedback)
+  const { isReducedMotion } = useReducedMotion()
 
   const {
     gameState,
+    displayPits,
+    sowFrame,
     isAIThinking,
     isAnimating,
     startGame,
@@ -50,12 +54,11 @@ export default function MancalaGame() {
     resetGame,
     getValidMovesForCurrentPlayer,
     restoreGameState,
-  } = useMancalaGame(getAnimationDelay(), initialDifficulty)
+  } = useMancalaGame(isReducedMotion ? 0 : ANIMATION_SPEED_MS[settings.animationSpeed], initialDifficulty)
 
   const { playerName, stats, recordGame, resetStats } = useLeaderboard()
   const { isMuted, toggleMute, playSound } = useGameAudio()
   const { saveGame, loadGame, clearSavedGame, abandonGame } = useGamePersistence()
-  const { isReducedMotion } = useReducedMotion()
   const { character } = useCharacterSelection(gameState.difficulty)
   const {
     recentlyUnlocked,
@@ -67,8 +70,10 @@ export default function MancalaGame() {
   } = useAchievements()
 
   const [showLeaderboard, setShowLeaderboard] = useState(false)
+  const [showAchievements, setShowAchievements] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false)
-  const [showVictory, setShowVictory] = useState(false)
+  const [victoryDismissed, setVictoryDismissed] = useState(false)
   const [showTutorial, setShowTutorial] = useState(false)
   const [showHowToPlay, setShowHowToPlay] = useState(false)
   const [welcomeOpen, setWelcomeOpen] = useState(false)
@@ -87,7 +92,6 @@ export default function MancalaGame() {
   })
   const [showContinueDialog, setShowContinueDialog] = useState(() => savedGameData !== null)
   const [gameStartTime, setGameStartTime] = useState<number>(() => Date.now())
-  const [gameDuration, setGameDuration] = useState(0)
   // Worst deficit this game, for the comeback achievement; read only when the game ends
   const maxDeficitRef = useRef(0)
   // Largest single capture by either side, read off the moves that stand (an undone move drops out)
@@ -95,7 +99,8 @@ export default function MancalaGame() {
     (best, move) => Math.max(best, move.capturedStones ?? 0),
     0
   )
-  const [isStartingGame, setIsStartingGame] = useState(false)
+  const lastMove = gameState.lastMove
+  const gameDuration = lastMove ? Math.max(0, Math.floor((lastMove.timestamp - gameStartTime) / 1000)) : 0
 
   // First visit only: show the welcome dialog once. Never auto-open it when the
   // page was loaded with ?character= (the arcade sends players straight to a match).
@@ -136,200 +141,66 @@ export default function MancalaGame() {
     }
   }, [gameState.status, gameState.board.pits])
 
-  // Play sounds and track achievements for each move
+  // Sounds and achievement tracking for each move, once its stones have settled
+  const handledMovesRef = useRef(new WeakSet<Move>())
   useEffect(() => {
-    if (gameState.lastMove) {
-      // Capture sound and achievement
-      if (gameState.lastMove.capturedStones) {
-        playSound('capture')
-        // Track capture for achievements (only for player 1)
-        if (gameState.lastMove.player === 1) {
-          trackCapture(gameState.lastMove.capturedStones)
-        }
-        // End extra turn chain when a capture happens
-        endExtraTurnChain()
-      }
-      // Play extra turn sound, track achievement, and announce
-      else if (gameState.lastMove.extraTurn) {
-        playSound('extraTurn')
-        // Track extra turn for achievements (only for player 1)
-        if (gameState.lastMove.player === 1) {
-          trackExtraTurn()
-        }
-      }
-      // Play regular drop sound and announce
-      else {
-        playSound('drop')
-        // End extra turn chain when a regular move happens
-        endExtraTurnChain()
-      }
+    if (!lastMove || isAnimating || handledMovesRef.current.has(lastMove)) return
+    handledMovesRef.current.add(lastMove)
+    if (lastMove.capturedStones) {
+      playSound('capture')
+      if (lastMove.player === 1) trackCapture(lastMove.capturedStones)
+      endExtraTurnChain()
+    } else if (lastMove.extraTurn) {
+      playSound('extraTurn')
+      if (lastMove.player === 1) trackExtraTurn()
+    } else {
+      playSound('drop')
+      endExtraTurnChain()
     }
-  }, [gameState.lastMove, playSound, trackCapture, trackExtraTurn, endExtraTurnChain])
+  }, [lastMove, isAnimating, playSound, trackCapture, trackExtraTurn, endExtraTurnChain])
 
-  // Auto-save game state after every move
+  // Auto-save the game after every move
   useEffect(() => {
-    if (gameState.status === 'playing') {
+    if (gameState.status === 'playing' && gameState.moveHistory.length > 0) {
       saveGame(gameState, gameStartTime, highestCaptureThisGame)
     }
   }, [gameState, gameStartTime, highestCaptureThisGame, saveGame])
 
-  // Handle game over once per game: the ref is cleared whenever a game is under way
+  // Game over, once per game and after the last stones have landed: sound, stats, achievements
   const gameOverHandledRef = useRef(false)
+  const finished = gameState.status === 'finished'
   useEffect(() => {
-    if (gameState.status !== 'finished') {
+    if (!finished) {
       gameOverHandledRef.current = false
       return
     }
-    if (!gameOverHandledRef.current) {
-      gameOverHandledRef.current = true
-      const gameDuration = Math.floor((Date.now() - gameStartTime) / 1000)
-      const playerWon = gameState.winner === 1
-      const opponentScore = gameState.board.pits[P2_STORE]
-
-      // Play victory or defeat sound
-      if (playerWon) {
-        playSound('victory')
-        if (settings.showVictoryCelebration) {
-          vibrate('success')
-        }
-      } else {
-        playSound('defeat')
-        vibrate('error')
-      }
-
-      recordGame(playerWon, gameDuration, highestCaptureThisGame)
-
-      // Track game result for achievements
-      trackGameResult(playerWon, gameDuration, opponentScore, maxDeficitRef.current)
-
-      // Clear saved game when game is completed
-      clearSavedGame()
-
-      setGameDuration(gameDuration)
-      setShowVictory(true)
+    if (isAnimating || gameOverHandledRef.current) return
+    gameOverHandledRef.current = true
+    const playerWon = gameState.winner === 1
+    if (playerWon) {
+      playSound('victory')
+      if (settings.showVictoryCelebration) vibrate('success')
+    } else {
+      playSound('defeat')
+      vibrate('error')
     }
+    recordGame(playerWon, gameDuration, highestCaptureThisGame)
+    trackGameResult(playerWon, gameDuration, gameState.board.pits[P2_STORE], maxDeficitRef.current)
+    clearSavedGame()
   }, [
-    gameState.status,
-    gameState.moveHistory.length,
-    gameState.board.pits,
-    gameState.mode,
+    finished,
+    isAnimating,
     gameState.winner,
-    character,
+    gameState.board.pits,
+    gameDuration,
+    highestCaptureThisGame,
     recordGame,
     trackGameResult,
     clearSavedGame,
     playSound,
     vibrate,
     settings.showVictoryCelebration,
-    gameStartTime,
-    highestCaptureThisGame,
   ])
-
-  const handleNewGame = () => {
-    setShowVictory(false)
-    clearSavedGame() // Clear any saved game when starting new
-    beginGameTracking()
-    resetGame()
-  }
-
-  const handleStartGame = () => {
-    setShowVictory(false)
-    setIsStartingGame(true)
-    setTimeout(() => {
-      beginGameTracking()
-      startGame(gameState.mode, gameState.difficulty)
-      setIsStartingGame(false)
-    }, UI_TIMING.START_GAME_DELAY)
-  }
-
-  // A change of opponent or mode always starts a fresh game. When a game is in
-  // progress the player confirms first, so the opponent can never change under a
-  // running game (which would let a Bentley result be claimed from a Bella game).
-  type PendingSwitch = { mode: GameMode; difficulty: Difficulty; title: string }
-  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null)
-
-  const requestSwitch = (mode: GameMode, difficulty: Difficulty, title: string) => {
-    if (mode === gameState.mode && difficulty === gameState.difficulty) return
-    const inProgress = gameState.status === 'playing' && gameState.moveHistory.length > 0
-    if (inProgress) {
-      setPendingSwitch({ mode, difficulty, title })
-      return
-    }
-    applySwitch(mode, difficulty)
-  }
-
-  const applySwitch = (mode: GameMode, difficulty: Difficulty) => {
-    setShowVictory(false)
-    clearSavedGame()
-    beginGameTracking()
-    startGame(mode, difficulty)
-  }
-
-  const handleDifficultyChange = (difficulty: Difficulty) => {
-    const name = { easy: 'Bella', medium: 'Coop', hard: 'Bentley' }[difficulty]
-    requestSwitch(gameState.mode, difficulty, `Play ${name} instead?`)
-  }
-
-  const handleModeChange = (mode: GameMode) => {
-    requestSwitch(
-      mode,
-      gameState.difficulty,
-      mode === 'vsHuman' ? 'Switch to two players?' : `Play ${character.name} instead?`
-    )
-  }
-
-  const handleShare = () => {
-    const message =
-      gameState.status === 'finished'
-        ? `I just ${gameState.winner === 1 ? 'won' : 'played'} Mancala! Score: ${gameState.board.pits[P1_STORE]}-${gameState.board.pits[P2_STORE]}`
-        : `Check out my Mancala stats! ${stats.wins} wins, ${stats.totalGamesPlayed} games played`
-
-    if (navigator.share) {
-      navigator
-        .share({
-          title: 'Mancala Game',
-          text: message,
-          url: window.location.href,
-        })
-        .catch(() => {
-          // Fallback to clipboard
-          copyToClipboard(message)
-        })
-    } else {
-      copyToClipboard(message)
-    }
-  }
-
-  const [showCopyNotification, setShowCopyNotification] = useState(false)
-
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setShowCopyNotification(true)
-      setTimeout(() => setShowCopyNotification(false), UI_TIMING.COPY_NOTIFICATION_DURATION)
-    })
-  }
-
-  const handleTutorialComplete = () => {
-    localStorage.setItem(STORAGE_KEYS.TUTORIAL_COMPLETED, 'true')
-    setShowTutorial(false)
-  }
-
-  const handleContinueGame = () => {
-    if (savedGameData) {
-      // Restore the game state
-      restoreGameState(savedGameData.gameState)
-      setGameStartTime(savedGameData.gameStartTime)
-      maxDeficitRef.current = 0
-      setShowContinueDialog(false)
-      setSavedGameData(null)
-    }
-  }
-
-  const handleAbandonGame = () => {
-    abandonGame()
-    setShowContinueDialog(false)
-    setSavedGameData(null)
-  }
 
   // Hint: Bentley's choice for the human's move. It belongs to one board, so it clears itself
   // once that board is gone (the human moves, undoes, or starts a new game).
@@ -346,8 +217,8 @@ export default function MancalaGame() {
     gameState.status === 'playing' &&
     gameState.currentPlayer === 1 &&
     !isAnimating &&
-    !isAIThinking &&
-    !hintPending
+    !hintPending &&
+    hintPit === null
   const handleHint = () => {
     if (!canHint) return
     const board = gameState.board
@@ -360,14 +231,123 @@ export default function MancalaGame() {
       .finally(() => setHintPending(false))
   }
 
-  // Wrap makeMove with haptic feedback
+  const startFresh = (mode: GameMode, difficulty: Difficulty) => {
+    setVictoryDismissed(false)
+    setHint(null)
+    clearSavedGame()
+    beginGameTracking()
+    startGame(mode, difficulty)
+  }
+
+  const handleNewGame = () => {
+    setVictoryDismissed(false)
+    setHint(null)
+    clearSavedGame()
+    beginGameTracking()
+    resetGame()
+  }
+
+  // A change of opponent or mode always starts a fresh game. When a game is in
+  // progress the player confirms first, so the opponent can never change under a
+  // running game (which would let a Bentley result be claimed from a Bella game).
+  type PendingSwitch = { mode: GameMode; difficulty: Difficulty; title: string }
+  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch | null>(null)
+
+  const requestSwitch = (mode: GameMode, difficulty: Difficulty, title: string) => {
+    if (mode === gameState.mode && difficulty === gameState.difficulty) return
+    const inProgress = gameState.status === 'playing' && gameState.moveHistory.length > 0
+    if (inProgress) {
+      setPendingSwitch({ mode, difficulty, title })
+      return
+    }
+    startFresh(mode, difficulty)
+  }
+
+  const handleDifficultyChange = (difficulty: Difficulty) => {
+    const name = { easy: 'Bella', medium: 'Coop', hard: 'Bentley' }[difficulty]
+    requestSwitch(gameState.mode, difficulty, `Play ${name} instead?`)
+  }
+
+  const handleModeChange = (mode: GameMode) => {
+    requestSwitch(
+      mode,
+      gameState.difficulty,
+      mode === 'vsHuman' ? 'Switch to two players?' : `Play ${character.name} instead?`
+    )
+  }
+
+  const [showCopyNotification, setShowCopyNotification] = useState(false)
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setShowCopyNotification(true)
+      setTimeout(() => setShowCopyNotification(false), UI_TIMING.COPY_NOTIFICATION_DURATION)
+    })
+  }
+
+  const handleShare = () => {
+    const message =
+      gameState.status === 'finished'
+        ? `I just ${gameState.winner === 1 ? 'won' : 'played'} Mancala! Score: ${gameState.board.pits[P1_STORE]}-${gameState.board.pits[P2_STORE]}`
+        : `Check out my Mancala stats! ${stats.wins} wins, ${stats.totalGamesPlayed} games played`
+
+    if (navigator.share) {
+      navigator.share({ title: 'Mancala', text: message, url: window.location.href }).catch(() => {
+        copyToClipboard(message)
+      })
+    } else {
+      copyToClipboard(message)
+    }
+  }
+
+  const handleTutorialComplete = () => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.TUTORIAL_COMPLETED, 'true')
+    } catch {
+      // storage unavailable
+    }
+    setShowTutorial(false)
+  }
+
+  const handleContinueGame = () => {
+    if (savedGameData) {
+      const saved: GameState = savedGameData.gameState
+      // Saves from before the board was playable on load can still say 'setup'
+      restoreGameState(saved.status === 'setup' ? { ...saved, status: 'playing' } : saved)
+      setGameStartTime(savedGameData.gameStartTime)
+      maxDeficitRef.current = 0
+      setShowContinueDialog(false)
+      setSavedGameData(null)
+    }
+  }
+
+  const handleAbandonGame = () => {
+    abandonGame()
+    setShowContinueDialog(false)
+    setSavedGameData(null)
+  }
+
+  const isVsHuman = gameState.mode === 'vsHuman'
+  const opponent = isVsHuman ? 'Player 2' : character.name
+  const youName = isVsHuman ? 'Player 1' : 'You'
+  const playing = gameState.status === 'playing'
+
+  // The pits the side to move can play right now: none while stones are moving or the
+  // character is choosing
+  const validMoves = getValidMovesForCurrentPlayer()
+  const playable = playing && !isAnimating && !isAIThinking ? validMoves : []
+
   const handleMakeMove = (pitIndex: number) => {
+    if (!playable.includes(pitIndex)) return
+    if (gameState.moveHistory.length === 0) beginGameTracking()
     vibrate('light')
     setHint(null)
     makeMove(pitIndex)
   }
 
+  const canUndo = playing && gameState.undoState !== null && !isAnimating
   const handleUndo = () => {
+    if (!canUndo) return
     setHint(null)
     undoMove()
   }
@@ -378,47 +358,36 @@ export default function MancalaGame() {
     onUndo: handleUndo,
     onNewGame: handleNewGame,
     onShowHelp: () => setShowKeyboardHelp(true),
-    validMoves: getValidMovesForCurrentPlayer(),
+    onHint: gameState.mode === 'vsAI' ? handleHint : undefined,
+    validMoves: playable,
     gameMode: gameState.mode,
     isAIThinking: isAIThinking || isAnimating,
     gameStatus: gameState.status,
   })
 
-  const isVsHuman = gameState.mode === 'vsHuman'
-  const opponent = isVsHuman ? 'Player 2' : character.name
-  const inSetup = gameState.status === 'setup'
-  const lastMoveGoesAgain =
-    gameState.lastMove?.extraTurn === true && gameState.lastMove.player === gameState.currentPlayer
-
+  const goesAgain = lastMove?.extraTurn === true && lastMove.player === gameState.currentPlayer
   let turnText: string
   let turnActive: 'you' | 'opponent' | 'over'
-  if (inSetup) {
-    turnText = isStartingGame ? 'Setting up' : 'Ready'
-    turnActive = 'you'
-  } else if (gameState.status === 'finished') {
+  if (finished) {
     turnText =
-      gameState.winner === null ? 'Draw' : gameState.winner === 1 ? 'You won' : `${opponent} won`
+      gameState.winner === null ? 'Draw' : gameState.winner === 1 ? `${isVsHuman ? 'Player 1' : 'You'} won` : `${opponent} won`
     turnActive = 'over'
   } else if (gameState.currentPlayer === 1) {
-    turnText = lastMoveGoesAgain ? 'Go again' : isVsHuman ? "Player 1's turn" : 'Your turn'
+    turnText = goesAgain ? 'Extra turn' : isVsHuman ? "Player 1's turn" : 'Your turn'
+    turnActive = 'you'
+  } else if (isVsHuman) {
+    turnText = goesAgain ? 'Extra turn' : "Player 2's turn"
     turnActive = 'you'
   } else {
-    turnText = isVsHuman
-      ? lastMoveGoesAgain
-        ? 'Player 2 goes again'
-        : "Player 2's turn"
-      : `${opponent} is thinking`
+    turnText = goesAgain ? `Extra turn for ${opponent}` : `${opponent} is thinking`
     turnActive = 'opponent'
   }
 
-  const validMoves = inSetup ? [] : getValidMovesForCurrentPlayer()
-
   // What the screen reader hears: the last move and whose turn it is, or the result
-  const nameOf = (player: 1 | 2) =>
-    player === 1 ? playerName : isVsHuman ? 'Player 2' : character.name
+  const nameOf = (player: 1 | 2) => (player === 1 ? playerName : opponent)
   let ariaMessage = ''
   let ariaPriority: 'polite' | 'assertive' = 'polite'
-  if (gameState.status === 'finished') {
+  if (finished) {
     const p1 = gameState.board.pits[P1_STORE]
     const p2 = gameState.board.pits[P2_STORE]
     ariaMessage =
@@ -426,17 +395,28 @@ export default function MancalaGame() {
         ? `Game over! It's a tie, ${p1} stones to ${p2}.`
         : `Game over! ${nameOf(gameState.winner)} wins with ${Math.max(p1, p2)} stones to ${Math.min(p1, p2)}.`
     ariaPriority = 'assertive'
-  } else if (gameState.lastMove) {
-    const move = gameState.lastMove
-    const mover = nameOf(move.player)
-    const captured = move.capturedStones ?? 0
+  } else if (lastMove) {
+    const mover = nameOf(lastMove.player)
+    const captured = lastMove.capturedStones ?? 0
     ariaMessage = captured
       ? `${mover} captured ${captured} stone${captured !== 1 ? 's' : ''}.`
-      : move.extraTurn
+      : lastMove.extraTurn
         ? `${mover} gets an extra turn!`
         : `${mover} made a move.`
     ariaMessage += ` It's now ${nameOf(gameState.currentPlayer)}'s turn.`
   }
+
+  const hintText = hintPit !== null ? `Hint: pit ${pitNumber(hintPit)}` : ''
+  // Under the board, when nothing is previewed: the hint, or what the opponent just did
+  let idleNote = hintText
+  if (!idleNote && lastMove && lastMove.player === 2 && !isAnimating) {
+    const captured = lastMove.capturedStones ?? 0
+    idleNote = `${opponent} played pit ${pitNumber(lastMove.pitIndex)}${
+      captured ? `, captured ${captured}` : lastMove.extraTurn ? ', extra turn' : ''
+    }`
+  }
+
+  const showVictory = finished && !isAnimating && !victoryDismissed
 
   return (
     <div className="arcade-page">
@@ -447,7 +427,6 @@ export default function MancalaGame() {
         Skip to game board
       </a>
 
-      {/* ARIA Live Region for Screen Reader Announcements */}
       <AriaAnnouncer message={ariaMessage} priority={ariaPriority} />
 
       <header className="arcade-topbar">
@@ -490,72 +469,66 @@ export default function MancalaGame() {
         </div>
       </header>
 
-      <main className="arcade-stage">
-        <div className="arcade-score" aria-live="polite">
+      <main className="arcade-stage" data-shape="wide">
+        <div className="arcade-score">
           <div>
-            <strong>{gameState.board.pits[P1_STORE]}</strong>
-            {isVsHuman ? 'Player 1' : 'You'}
+            <strong>{displayPits[P1_STORE]}</strong>
+            {youName}
           </div>
-          <div className="arcade-turn" data-active={turnActive}>
+          <div className="arcade-turn" data-active={turnActive} role="status">
             {turnText}
           </div>
-          <div>
-            <strong>{gameState.board.pits[P2_STORE]}</strong>
-            {opponent}
+          <div className="arcade-player">
+            {!isVsHuman && (
+              <img className="arcade-avatar" data-character={character.id} src={character.avatar} alt="" />
+            )}
+            <div>
+              <strong>{displayPits[P2_STORE]}</strong>
+              {opponent}
+            </div>
           </div>
         </div>
 
-        <div id="game-board" className="flex w-full justify-center">
+        <div id="game-board" className="contents">
           <Board
             board={gameState.board}
+            pits={displayPits}
+            frame={sowFrame}
             currentPlayer={gameState.currentPlayer}
-            validMoves={validMoves}
+            playable={playable}
             onPitClick={handleMakeMove}
-            isAIThinking={isAIThinking}
-            isAnimating={isAnimating}
-            playerName={isVsHuman ? 'Player 1' : 'You'}
-            gameMode={gameState.mode}
-            activePit={activePit}
-            isReducedMotion={isReducedMotion}
-            opponentName={opponent}
+            lastMove={lastMove}
             hintPit={hintPit}
+            activePit={activePit}
+            finished={finished}
+            winner={gameState.winner}
+            youLabel={youName}
+            opponentLabel={opponent}
+            youOwner={isVsHuman ? "Player 1's" : 'Your'}
+            opponentOwner={`${opponent}'s`}
+            idleNote={idleNote}
           />
         </div>
+        <p className="sr-only" aria-live="polite">
+          {hintText}
+        </p>
 
         <GameControls
-          gameStatus={gameState.status}
           gameMode={gameState.mode}
           opponentName={character.name}
-          onNewGame={inSetup ? handleStartGame : handleNewGame}
-          onModeChange={handleModeChange}
-          onShowLeaderboard={() => setShowLeaderboard(true)}
-          onShowHowToPlay={() => setShowHowToPlay(true)}
-          onShowSettings={() => setShowSettings(true)}
+          onNewGame={handleNewGame}
           onUndo={handleUndo}
-          canUndo={gameState.undoState !== null && gameState.currentPlayer === 2}
-          onHint={gameState.mode === 'vsAI' ? handleHint : undefined}
+          canUndo={canUndo}
+          onHint={handleHint}
           canHint={canHint}
           hintPending={hintPending}
+          onShowHowToPlay={() => setShowHowToPlay(true)}
+          onShowStats={() => setShowLeaderboard(true)}
+          onShowAchievements={() => setShowAchievements(true)}
+          onShowHistory={() => setShowHistory(true)}
+          onShowSettings={() => setShowSettings(true)}
+          onModeChange={handleModeChange}
         />
-
-        {inSetup && (
-          <p className="max-w-[min(640px,calc(100dvw-2rem))] text-center text-sm text-muted-foreground">
-            Choose a pit on your side, sow its stones counter-clockwise, and finish with more stones in
-            your store. Press Start game to begin.
-          </p>
-        )}
-
-        {!inSetup && settings.showGameStats && (
-          <GameStatistics
-            gameState={gameState}
-            gameStartTime={gameStartTime}
-            highestCaptureThisGame={highestCaptureThisGame}
-          />
-        )}
-
-        {!inSetup && settings.showMoveHistory && (
-          <MoveHistory gameState={gameState} playerName={playerName} opponentName={character.name} />
-        )}
 
         {showCopyNotification && (
           <div className="fixed bottom-4 right-4 z-50 rounded-lg border bg-card px-4 py-3 text-sm text-foreground shadow-lg">
@@ -564,41 +537,48 @@ export default function MancalaGame() {
         )}
       </main>
 
-      {/* Victory Dialog */}
       {showVictory && (
-      <VictoryDialog
-        open={showVictory}
-        onOpenChange={setShowVictory}
-        winner={gameState.winner}
-        playerScore={gameState.board.pits[P1_STORE]}
-        aiScore={gameState.board.pits[P2_STORE]}
-        playerName={playerName}
-        moveCount={gameState.moveHistory.length}
-        gameDuration={gameDuration}
-        highestCapture={highestCaptureThisGame}
-        onNewGame={handleNewGame}
-        character={gameState.mode === 'vsAI' ? character : undefined}
-      />
+        <VictoryDialog
+          open={showVictory}
+          onOpenChange={open => !open && setVictoryDismissed(true)}
+          winner={gameState.winner}
+          playerScore={gameState.board.pits[P1_STORE]}
+          aiScore={gameState.board.pits[P2_STORE]}
+          playerName={playerName}
+          moveCount={gameState.moveHistory.length}
+          gameDuration={gameDuration}
+          highestCapture={highestCaptureThisGame}
+          onNewGame={handleNewGame}
+          character={gameState.mode === 'vsAI' ? character : undefined}
+        />
       )}
 
-      {/* Leaderboard Dialog */}
       <LeaderboardDialog
         open={showLeaderboard}
         onOpenChange={setShowLeaderboard}
         stats={stats}
-        achievements={achievements}
         onReset={resetStats}
         onShare={handleShare}
       />
 
-      {/* Tutorial Dialog */}
-      <Tutorial
-        open={showTutorial}
-        onOpenChange={setShowTutorial}
-        onComplete={handleTutorialComplete}
+      <AchievementsDialog
+        open={showAchievements}
+        onOpenChange={setShowAchievements}
+        achievements={achievements}
       />
 
-      {/* How to Play Dialog */}
+      <GameHistoryDialog
+        open={showHistory}
+        onOpenChange={setShowHistory}
+        gameState={gameState}
+        gameStartTime={gameStartTime}
+        highestCaptureThisGame={highestCaptureThisGame}
+        playerName={youName}
+        opponentName={opponent}
+      />
+
+      <Tutorial open={showTutorial} onOpenChange={setShowTutorial} onComplete={handleTutorialComplete} />
+
       <HowToPlayDialog
         open={showHowToPlay}
         onOpenChange={open => {
@@ -609,24 +589,19 @@ export default function MancalaGame() {
           setShowHowToPlay(false)
           setShowTutorial(true)
         }}
-        onStartPlaying={
-          welcomeOpen
-            ? () => {
-                setShowHowToPlay(false)
-                if (gameState.status === 'setup') handleStartGame()
-              }
-            : undefined
-        }
+        onShowKeyboard={() => {
+          setShowHowToPlay(false)
+          setShowKeyboardHelp(true)
+        }}
+        onStartPlaying={welcomeOpen ? () => setShowHowToPlay(false) : undefined}
       />
 
-      {/* Keyboard Shortcuts Dialog */}
       <KeyboardShortcutsDialog
         open={showKeyboardHelp}
         onOpenChange={setShowKeyboardHelp}
         gameMode={gameState.mode}
       />
 
-      {/* Continue Game Dialog */}
       <ContinueGameDialog
         open={showContinueDialog}
         onOpenChange={setShowContinueDialog}
@@ -640,13 +615,12 @@ export default function MancalaGame() {
         open={pendingSwitch !== null}
         title={pendingSwitch?.title ?? ''}
         onConfirm={() => {
-          if (pendingSwitch) applySwitch(pendingSwitch.mode, pendingSwitch.difficulty)
+          if (pendingSwitch) startFresh(pendingSwitch.mode, pendingSwitch.difficulty)
           setPendingSwitch(null)
         }}
         onCancel={() => setPendingSwitch(null)}
       />
 
-      {/* Settings Dialog */}
       <SettingsDialog
         open={showSettings}
         onOpenChange={setShowSettings}
@@ -655,7 +629,6 @@ export default function MancalaGame() {
         onReset={resetSettings}
       />
 
-      {/* Achievement Toast */}
       <AchievementToast achievement={recentlyUnlocked} />
     </div>
   )

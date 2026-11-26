@@ -4,7 +4,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-7-blue.svg)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb.svg)](https://reactjs.org/)
 
-A feature-rich, browser-based Mancala game with AI opponents, achievements, custom SVG graphics, and smooth animations. Play the ancient African strategy game with modern web technology.
+A browser Mancala game against Bella, Coop and Bentley, with achievements and a stone-by-stone sowing animation. Play the ancient African strategy game with modern web technology.
 
 ![Screenshot](screenshot.png)
 
@@ -13,10 +13,9 @@ A feature-rich, browser-based Mancala game with AI opponents, achievements, cust
 - **Classic Mancala Gameplay** - Authentic board game mechanics with stone capture and extra turn rules
 - **AI Opponents** - Three difficulty levels (Easy, Medium, Hard) with distinct strategies
 - **Achievement System** - Unlock badges for special accomplishments and milestones
-- **Custom SVG Graphics** - 25+ hand-crafted vector graphics including logos, badges, stones, and victory animations
 - **Statistics Tracking** - Monitor wins, losses, win streaks, and personal records
-- **History Page** - Learn about Mancala's ancient origins and cultural significance
-- **Smooth Animations** - Watch stones distribute step-by-step with configurable timing
+- **A short history** - Mancala's origins, in How to play
+- **Sowing animation** - Stones land one pit at a time, at a speed you choose
 - **Game Persistence** - Resume your game exactly where you left off
 - **Responsive Design** - Optimized for desktop and mobile devices
 - **Accessibility** - Keyboard navigation, screen reader support, and reduced motion options
@@ -94,35 +93,6 @@ Production files will be in the `dist/` directory.
 - Iterative-deepening alpha-beta search with a transposition table, about 700 ms per move in a Web Worker
 - Typically sees 13 moves ahead in the opening and 14 to 18 in the middlegame, and solves the game exactly once about 24 or fewer stones are left in the pits
 - The Hint button asks Bentley's engine (about 400 ms) for your best move
-
-## Project Structure
-
-```
-src/
-├── components/
-│   ├── ui/                    # shadcn/ui components
-│   ├── graphics/              # Custom SVG graphics (25+ components)
-│   ├── Board.tsx              # Main game board
-│   ├── Pit.tsx                # Individual pit component
-│   ├── Store.tsx              # Player store component
-│   └── ...                    # Game controls, dialogs, etc.
-├── pages/
-│   ├── MancalaGame.tsx        # Main game page
-│   ├── HistoryPage.tsx        # Game history and culture
-│   └── GraphicsShowcase.tsx   # Graphics demo
-├── hooks/
-│   ├── useMancalaGame.ts      # Game state management
-│   ├── useLeaderboard.ts      # Statistics tracking
-│   ├── useAchievements.ts     # Achievement system
-│   └── ...                    # Additional game hooks
-├── lib/
-│   ├── mancalaRules.ts        # Game rules engine
-│   ├── aiStrategies.ts        # Bella, Coop and Bentley move selection
-│   ├── engine.ts              # Search engine (Bentley, Coop, hints)
-│   └── aiClient.ts            # Runs the search in a Web Worker
-└── types/
-    └── mancala.types.ts       # TypeScript definitions
-```
 
 ## Development
 

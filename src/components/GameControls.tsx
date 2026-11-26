@@ -1,93 +1,87 @@
-// Game controls: one primary button, the rest outline or ghost
+// One row: New game (the only primary button), Undo, Hint, and a More menu with everything else
 
 import { memo } from 'react'
 import { Button } from '@/components/ui/button'
-import type { GameStatus, GameMode } from '@/types/mancala.types'
+import { MoreMenu } from '@shared/MoreMenu'
+import type { GameMode } from '@/types/mancala.types'
 
 interface GameControlsProps {
-  gameStatus: GameStatus
   gameMode: GameMode
   opponentName: string
   onNewGame: () => void
-  onModeChange: (mode: GameMode) => void
-  onShowLeaderboard: () => void
+  onUndo: () => void
+  canUndo: boolean
+  onHint: () => void
+  canHint: boolean
+  hintPending: boolean
   onShowHowToPlay: () => void
-  onShowSettings?: () => void
-  onUndo?: () => void
-  canUndo?: boolean
-  onHint?: () => void
-  canHint?: boolean
-  hintPending?: boolean
+  onShowStats: () => void
+  onShowAchievements: () => void
+  onShowHistory: () => void
+  onShowSettings: () => void
+  onModeChange: (mode: GameMode) => void
 }
 
 export const GameControls = memo(function GameControls({
-  gameStatus,
   gameMode,
   opponentName,
   onNewGame,
-  onModeChange,
-  onShowLeaderboard,
-  onShowHowToPlay,
-  onShowSettings,
   onUndo,
-  canUndo = false,
+  canUndo,
   onHint,
-  canHint = false,
-  hintPending = false,
+  canHint,
+  hintPending,
+  onShowHowToPlay,
+  onShowStats,
+  onShowAchievements,
+  onShowHistory,
+  onShowSettings,
+  onModeChange,
 }: GameControlsProps) {
-  const isSetup = gameStatus === 'setup'
+  const vsCharacter = gameMode === 'vsAI'
   return (
     <div className="arcade-controls">
-      <Button onClick={onNewGame} className="h-11 px-4" aria-label={isSetup ? 'Start a new game' : 'Restart the game'}>
-        {isSetup ? 'Start game' : 'New game'}
+      <Button onClick={onNewGame} className="h-11 px-3.5 sm:px-5" title="New game (N)">
+        New game
       </Button>
 
-      {onUndo && gameStatus === 'playing' && (
-        <Button
-          onClick={onUndo}
-          variant="outline"
-          disabled={!canUndo}
-          className="h-11 px-4"
-          aria-label="Undo last move"
-        >
-          Undo
-        </Button>
-      )}
+      <Button
+        onClick={onUndo}
+        variant="outline"
+        disabled={!canUndo}
+        className="h-11 px-3.5 sm:px-5"
+        title="Undo your last move (U)"
+      >
+        Undo
+      </Button>
 
-      {onHint && gameStatus === 'playing' && (
+      {vsCharacter && (
         <Button
           onClick={onHint}
           variant="outline"
           disabled={!canHint}
-          className="h-11 px-4"
-          aria-label="Hint: suggest a move"
+          className="h-11 px-3.5 sm:px-5"
+          title="Show a suggested pit (H)"
           aria-busy={hintPending}
         >
           Hint
         </Button>
       )}
 
-      <Button onClick={onShowLeaderboard} variant="outline" className="h-11 px-4">
-        Stats
-      </Button>
-
-      <Button onClick={onShowHowToPlay} variant="outline" className="h-11 px-4">
-        How to play
-      </Button>
-
-      {onShowSettings && (
-        <Button onClick={onShowSettings} variant="ghost" className="h-11 px-4">
-          Settings
-        </Button>
-      )}
-
-      <Button
-        onClick={() => onModeChange(gameMode === 'vsAI' ? 'vsHuman' : 'vsAI')}
-        variant="ghost"
-        className="h-11 px-4"
-      >
-        {gameMode === 'vsAI' ? 'Two players' : `Play ${opponentName}`}
-      </Button>
+      <MoreMenu
+        items={[
+          { label: 'How to play', onSelect: onShowHowToPlay },
+          { label: 'Stats', onSelect: onShowStats },
+          { label: 'Achievements', onSelect: onShowAchievements },
+          { label: 'Game history', onSelect: onShowHistory },
+          { label: 'Settings', onSelect: onShowSettings },
+          {
+            label: vsCharacter ? 'Two players' : `Play ${opponentName}`,
+            onSelect: () => onModeChange(vsCharacter ? 'vsHuman' : 'vsAI'),
+            separated: true,
+          },
+        ]}
+      />
     </div>
   )
 })

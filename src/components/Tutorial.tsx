@@ -44,7 +44,7 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
         title: 'Welcome to Mancala',
         description:
           'Mancala is an ancient strategy game played around the world. Your goal is to capture more stones than your opponent by the end of the game.',
-        instruction: 'The game board has 6 pits per player and 2 stores (the tall ovals at each end).',
+        instruction: 'The board has 6 pits per player and a store at each end. The number by each pit is its count.',
         boardState: createInitialBoard(),
         currentPlayer: 1,
         autoAdvance: true,
@@ -52,8 +52,8 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
       {
         title: 'Your first move',
         description:
-          'Each pit starts with 4 stones. On your turn, pick up all stones from one of your pits (bottom row) and distribute them counter-clockwise, one stone per pit.',
-        instruction: 'Click on pit #3 (third from left) to see how stones are distributed.',
+          'Each pit starts with 4 stones. On your turn, pick up all stones from one of your pits (the row nearest you) and sow them counter-clockwise, one stone per pit.',
+        instruction: 'Play your pit 3, the third along your row, and watch the stones sown.',
         boardState: createInitialBoard(),
         currentPlayer: 1,
         validMovesOverride: [2],
@@ -63,10 +63,10 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
       {
         title: 'Go again',
         description:
-          'If your last stone lands in your store (tall oval on the right), you get an extra turn.',
-        instruction: 'Click on pit #1 to land your last stone in your store and go again.',
+          'If your last stone lands in your store (the one labelled You), you get an extra turn.',
+        instruction: 'Play your pit 1: its six stones end in your store, and you go again.',
         boardState: {
-          pits: [3, 4, 5, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0],
+          pits: [6, 4, 5, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0],
         },
         currentPlayer: 1,
         validMovesOverride: [0],
@@ -77,13 +77,13 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
         title: 'Capturing stones',
         description:
           "If your last stone lands in an empty pit on your side, and the opposite pit has stones, you capture all stones from both pits into your store!",
-        instruction: 'Click on pit #2 to make a capture move and grab the stones from the opposite pit.',
+        instruction: 'Play your pit 2: the last stone lands in your empty pit 4 and takes the stones opposite.',
         boardState: {
-          pits: [2, 1, 3, 0, 5, 6, 10, 7, 4, 3, 5, 2, 1, 8],
+          pits: [2, 2, 3, 0, 5, 6, 10, 7, 4, 3, 5, 2, 1, 8],
         },
         currentPlayer: 1,
         validMovesOverride: [1],
-        highlightPits: [1, 11],
+        highlightPits: [1, 9],
         requireMove: 1,
       },
       {
@@ -193,11 +193,9 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
           <Board
             board={currentBoard}
             currentPlayer={currentPlayer}
-            validMoves={getValidMovesForTutorial()}
+            playable={getValidMovesForTutorial()}
             onPitClick={handlePitClick}
-            isAIThinking={false}
-            playerName="You"
-            gameMode="tutorial"
+            compact
           />
         </div>
 

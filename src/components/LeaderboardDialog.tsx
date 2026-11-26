@@ -1,4 +1,4 @@
-// Stats dialog: running record and achievements as plain rows
+// Stats dialog: the running record as plain rows. Reset asks first.
 
 import {
   Dialog,
@@ -7,14 +7,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import type { LeaderboardEntry, Achievement } from '@/types/mancala.types'
+import type { LeaderboardEntry } from '@/types/mancala.types'
 
 interface LeaderboardDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   stats: LeaderboardEntry
-  achievements?: Achievement[]
   onReset: () => void
   onShare: () => void
 }
@@ -23,15 +23,13 @@ export function LeaderboardDialog({
   open,
   onOpenChange,
   stats,
-  achievements = [],
   onReset,
   onShare,
 }: LeaderboardDialogProps) {
   const winRate =
     stats.totalGamesPlayed > 0 ? ((stats.wins / stats.totalGamesPlayed) * 100).toFixed(1) : '0.0'
 
-  const unlocked = achievements.filter(a => a.unlockedAt !== null)
-  const locked = achievements.filter(a => a.unlockedAt === null)
+  const [confirmingReset, setConfirmingReset] = useState(false)
 
   const formatTime = (seconds: number) => {
     if (seconds === Infinity) return 'N/A'
@@ -41,8 +39,40 @@ export function LeaderboardDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        setConfirmingReset(false)
+        onOpenChange(next)
+      }}
+    >
       <DialogContent className="sm:max-w-md">
+        {confirmingReset ? (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-xl">Reset stats?</DialogTitle>
+              <DialogDescription>
+                Your wins, losses and records on this device are cleared for good.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="ghost" className="h-11" onClick={() => setConfirmingReset(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                className="h-11"
+                onClick={() => {
+                  onReset()
+                  setConfirmingReset(false)
+                }}
+              >
+                Reset stats
+              </Button>
+            </div>
+          </>
+        ) : (
+        <>
         <DialogHeader>
           <DialogTitle className="text-xl">Your stats</DialogTitle>
           <DialogDescription>Your Mancala record on this device</DialogDescription>
@@ -59,40 +89,12 @@ export function LeaderboardDialog({
             <StatRow label="Fastest win" value={formatTime(stats.fastestWin)} />
           </div>
 
-          {achievements.length > 0 && (
-            <div className="space-y-2 border-t pt-4">
-              <h3 className="text-sm font-semibold">
-                Achievements ({unlocked.length}/{achievements.length})
-              </h3>
-              <ul className="space-y-2">
-                {unlocked.map(a => (
-                  <li key={a.id} className="text-sm">
-                    <span className="font-medium">{a.name}</span>
-                    <span className="block text-xs text-muted-foreground">{a.description}</span>
-                  </li>
-                ))}
-                {locked.slice(0, 3).map(a => (
-                  <li key={a.id} className="text-sm text-muted-foreground">
-                    <span className="block">Locked</span>
-                    <span className="block text-xs">
-                      {a.description}
-                      {a.progress !== undefined && a.target ? ` (${a.progress}/${a.target})` : ''}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {locked.length > 3 && (
-                <p className="text-xs text-muted-foreground">+{locked.length - 3} more to unlock</p>
-              )}
-            </div>
-          )}
-
           <div className="flex gap-2 pt-2">
             <Button onClick={onShare} variant="outline" className="h-11 flex-1">
               Share
             </Button>
             <Button
-              onClick={onReset}
+              onClick={() => setConfirmingReset(true)}
               variant="outline"
               className="h-11 flex-1 text-destructive hover:text-destructive"
             >
@@ -100,6 +102,8 @@ export function LeaderboardDialog({
             </Button>
           </div>
         </div>
+        </>
+        )}
       </DialogContent>
     </Dialog>
   )

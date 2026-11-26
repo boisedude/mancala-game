@@ -5,6 +5,8 @@ let mockState: GameState
 vi.mock('@/hooks/useMancalaGame', () => ({
   useMancalaGame: () => ({
     gameState: mockState,
+    displayPits: mockState.board.pits,
+    sowFrame: null,
     isAIThinking: false,
     isAnimating: false,
     startGame: vi.fn(),

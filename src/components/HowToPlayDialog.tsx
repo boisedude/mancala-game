@@ -13,6 +13,7 @@ interface HowToPlayDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   onStartTutorial?: () => void
+  onShowKeyboard?: () => void
   /** When provided (first-visit welcome), shows a primary "Start playing" action. */
   onStartPlaying?: () => void
 }
@@ -26,7 +27,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   )
 }
 
-export function HowToPlayDialog({ open, onOpenChange, onStartTutorial, onStartPlaying }: HowToPlayDialogProps) {
+export function HowToPlayDialog({
+  open,
+  onOpenChange,
+  onStartTutorial,
+  onShowKeyboard,
+  onStartPlaying,
+}: HowToPlayDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
@@ -41,16 +48,17 @@ export function HowToPlayDialog({ open, onOpenChange, onStartTutorial, onStartPl
           <Section title="The board">
             <p>
               Each player has six pits and one store. Every pit starts with four stones. Your pits are
-              the bottom row and your store is the tall oval on the right. Your opponent has the top
-              row and the store on the left. You go first.
+              the row nearest you, and your store, labelled You, is on the right. On a narrow phone the
+              board stands up: your pits run down the right-hand side and your store is at the top. You
+              go first: play any of your pits to start.
             </p>
           </Section>
 
           <Section title="On your turn">
             <p>
               Pick any pit on your side that has stones. You lift all of them and drop one in each pit
-              moving counter-clockwise: to the right along your row, into your store, then along the
-              opponent's row. Skip your opponent's store.
+              moving counter-clockwise: along your row, into your store, then along the opponent's
+              row. Skip your opponent's store. The number by each pit is how many stones it holds.
             </p>
             <p>After your last stone lands, play passes to your opponent, unless a special rule applies.</p>
           </Section>
@@ -79,7 +87,8 @@ export function HowToPlayDialog({ open, onOpenChange, onStartTutorial, onStartPl
           <Section title="Tips">
             <ul className="list-disc space-y-1 pl-5">
               <li>Count where your last stone will land before you move.</li>
-              <li>Hover over a pit to preview whether the move gives a capture or another turn.</li>
+              <li>Hover over or focus a pit to see where its last stone lands, and whether it captures.</li>
+              <li>Hint asks your opponent's engine for a pit and rings it in brass.</li>
               <li>Do not leave an empty pit facing a full one on your side.</li>
               <li>Emptying your side first lets you collect what is left on the other.</li>
             </ul>
@@ -100,6 +109,11 @@ export function HowToPlayDialog({ open, onOpenChange, onStartTutorial, onStartPl
         </div>
 
         <div className="flex flex-wrap justify-end gap-2">
+          {onShowKeyboard && (
+            <Button variant="ghost" className="h-11" onClick={onShowKeyboard}>
+              Keyboard
+            </Button>
+          )}
           {onStartTutorial && (
             <Button
               variant="outline"

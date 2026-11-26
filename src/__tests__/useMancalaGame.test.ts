@@ -9,7 +9,8 @@ describe('useMancalaGame', () => {
     it('should initialize with correct default state', () => {
       const { result } = renderHook(() => useMancalaGame())
 
-      expect(result.current.gameState.status).toBe('setup')
+      // The board is playable as soon as it loads: no separate start step
+      expect(result.current.gameState.status).toBe('playing')
       expect(result.current.gameState.currentPlayer).toBe(1)
       expect(result.current.gameState.winner).toBeNull()
       expect(result.current.gameState.mode).toBe('vsAI')
@@ -164,7 +165,9 @@ describe('useMancalaGame', () => {
     it('should not allow moves when game is not playing', () => {
       const { result } = renderHook(() => useMancalaGame(0))
 
-      // Game is in setup state
+      act(() => {
+        result.current.restoreGameState({ ...result.current.gameState, status: 'finished', winner: 1 })
+      })
       const boardBefore = [...result.current.gameState.board.pits]
 
       act(() => {
@@ -537,7 +540,7 @@ describe('useMancalaGame', () => {
       expect(result.current.gameState.board.pits).toEqual(boardBefore)
     })
 
-    it('should not undo when game is in setup status', () => {
+    it('should not undo before any move', () => {
       const { result } = renderHook(() => useMancalaGame())
 
       const boardBefore = [...result.current.gameState.board.pits]
@@ -549,34 +552,32 @@ describe('useMancalaGame', () => {
       expect(result.current.gameState.board.pits).toEqual(boardBefore)
     })
 
-    it('should not undo when it is player 1 turn', () => {
-      const { result } = renderHook(() => useMancalaGame())
+    it("takes back the opponent's reply too when it is player 1's turn again", () => {
+      const { result } = renderHook(() => useMancalaGame(0))
 
-      act(() => {
-        result.current.startGame('vsHuman')
-      })
-
-      // Set up undo state but keep player 1's turn
+      // Player 1 has moved and the opponent has replied: undo goes back before player 1's move
+      const undoBoard = { pits: [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0] }
       act(() => {
         result.current.restoreGameState({
           ...result.current.gameState,
           currentPlayer: 1,
-          undoState: {
-            board: { pits: [4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0] },
-            currentPlayer: 1,
-            lastMove: null,
-          },
+          board: { pits: [0, 5, 5, 5, 5, 4, 0, 0, 5, 5, 5, 5, 4, 0] },
+          moveHistory: [
+            { player: 1, pitIndex: 0, timestamp: 1 },
+            { player: 2, pitIndex: 7, timestamp: 2 },
+          ],
+          undoState: { board: undoBoard, currentPlayer: 1, lastMove: null, moveCount: 0 },
         })
       })
-
-      const boardBefore = [...result.current.gameState.board.pits]
 
       act(() => {
         result.current.undoMove()
       })
 
-      // Should not change since it's P1's turn
-      expect(result.current.gameState.board.pits).toEqual(boardBefore)
+      expect(result.current.gameState.board.pits).toEqual(undoBoard.pits)
+      expect(result.current.gameState.currentPlayer).toBe(1)
+      expect(result.current.gameState.moveHistory).toHaveLength(0)
+      expect(result.current.gameState.undoState).toBeNull()
     })
 
     it('should undo when it is player 2 turn and undo state exists', () => {

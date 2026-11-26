@@ -8,6 +8,7 @@ export interface KeyboardControlsConfig {
   onUndo: () => void
   onNewGame: () => void
   onShowHelp: () => void
+  onHint?: () => void
   validMoves: number[]
   gameMode: GameMode
   isAIThinking: boolean
@@ -28,7 +29,8 @@ export interface KeyboardControlsResult {
  * Features:
  * - Keys 1-6: Select Player 1's pits (indices 0-5)
  * - Keys 7-12: Select Player 2's pits (indices 7-12) in vsHuman mode
- * - Arrow Left/Right: Navigate between pits
+ * - Arrow keys: step through the playable pits (Right and Up go forward in sowing order)
+ * - H: Hint
  * - Enter/Space: Confirm move on active pit
  * - U: Undo last move
  * - N: New game
@@ -39,6 +41,7 @@ export function useKeyboardControls({
   onUndo,
   onNewGame,
   onShowHelp,
+  onHint,
   validMoves,
   gameMode,
   isAIThinking,
@@ -101,14 +104,14 @@ export function useKeyboardControls({
       }
 
       // Handle arrow navigation
-      if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key) && validMoves.length > 0) {
         const currentIndex = validMoves.indexOf(activePit ?? -1)
         let nextIndex: number
 
         if (currentIndex === -1) {
           // No pit selected, select first valid move
           nextIndex = 0
-        } else if (key === 'ArrowRight') {
+        } else if (key === 'ArrowRight' || key === 'ArrowUp') {
           // Move right (wraps around)
           nextIndex = (currentIndex + 1) % validMoves.length
         } else {
@@ -131,6 +134,11 @@ export function useKeyboardControls({
       if (key === 'u' || key === 'U') {
         onUndo()
         setActivePit(null)
+      }
+
+      // Hint (H key)
+      if ((key === 'h' || key === 'H') && onHint) {
+        onHint()
       }
 
       // Handle new game (N key)
@@ -160,28 +168,38 @@ export function useKeyboardControls({
       onUndo,
       onNewGame,
       onShowHelp,
+      onHint,
     ]
   )
 
   // Global keyboard event listener
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Don't interfere with typing in inputs
+      // Don't interfere with typing in inputs, with open dialogs and menus, or with shortcuts
+      const target = event.target
       if (
-        event.target instanceof HTMLInputElement ||
-        event.target instanceof HTMLTextAreaElement
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
       ) {
         return
       }
+      if (target instanceof Element && target.closest('[role="dialog"], [role="menu"]')) return
+      // Enter and Space on a focused button press that button
+      if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLButtonElement) return
 
       // Prevent default for game control keys
       if (
-        ['ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(event.key) ||
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter'].includes(event.key) ||
         /^[1-9]$/.test(event.key) ||
         event.key === 'u' ||
         event.key === 'U' ||
         event.key === 'n' ||
         event.key === 'N' ||
+        event.key === 'h' ||
+        event.key === 'H' ||
         event.key === '?' ||
         event.key === '/'
       ) {

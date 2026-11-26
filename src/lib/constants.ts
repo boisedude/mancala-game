@@ -5,11 +5,8 @@
  * Used for animations, notifications, and delayed UI updates
  */
 export const UI_TIMING = {
-  // Welcome/Setup delays
+  // Welcome dialog delay
   WELCOME_DIALOG_DELAY: 500,
-
-  // Game start animation
-  START_GAME_DELAY: 300,
 
   // Notification durations
   COPY_NOTIFICATION_DURATION: 2000,

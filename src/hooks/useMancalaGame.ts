@@ -1,390 +1,230 @@
-// Custom hook for Mancala game state management
+// Game state for Mancala. A move changes the state in one go; the sowing animation then
+// replays it frame by frame (see lib/sowing.ts), and input waits only while stones are moving.
 
 import { useState, useCallback, useEffect, useRef } from 'react'
-import type { GameState, Player, GameMode, Difficulty, Move, Board } from '@/types/mancala.types'
+import type { GameState, Player, GameMode, Difficulty } from '@/types/mancala.types'
 import {
   createInitialBoard,
-  executeMoveAnimated,
+  executeMove,
   isValidMove,
   isGameOver,
   finalizeGame,
   getValidMoves,
 } from '@/lib/mancalaRules'
+import { buildSowFrames, framesDuration } from '@/lib/sowing'
+import type { SowFrame } from '@/lib/sowing'
 import { requestAIMove } from '@/lib/aiClient'
 
-// Minimum thinking time before the opponent's reply lands (in milliseconds). The search runs
-// in a worker at the same time; Bentley's takes about 700 ms, so his reply lands within ~1.2 s.
-const AI_THINKING_TIME = {
-  EASY_BASE: 400,
-  EASY_VARIANCE: 200,
-  MEDIUM_BASE: 600,
-  MEDIUM_VARIANCE: 300,
-  HARD_BASE: 850,
-  HARD_VARIANCE: 300,
-} as const
+/** The opponent's reply never lands sooner than this after the move it answers */
+const MIN_REPLY_MS = 600
+/** A breath between the last stone landing and the opponent's stones lifting */
+const REPLY_PAUSE_MS = 150
 
-export function useMancalaGame(
-  animationDelayMs: number = 150,
-  initialDifficulty: Difficulty = 'medium'
-) {
-  const [gameState, setGameState] = useState<GameState>({
+function freshState(mode: GameMode, difficulty: Difficulty): GameState {
+  return {
     board: createInitialBoard(),
     currentPlayer: 1,
-    status: 'setup',
+    // The board is playable straight away; the first pit played starts the game
+    status: 'playing',
     winner: null,
-    mode: 'vsAI',
-    difficulty: initialDifficulty,
+    mode,
+    difficulty,
     moveHistory: [],
     lastMove: null,
     undoState: null,
-  })
+  }
+}
 
-  const [isAIThinking, setIsAIThinking] = useState(false)
-  const [isAnimating, setIsAnimating] = useState(false)
-  // Track all animation timeouts for proper cleanup
-  const animationTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([])
-  const aiMoveScheduledRef = useRef(false)
+export function useMancalaGame(stepMs: number = 125, initialDifficulty: Difficulty = 'medium') {
+  const [gameState, setGameState] = useState<GameState>(() => freshState('vsAI', initialDifficulty))
+  // The latest state, for event handlers and timers that must not act on a stale render
+  const stateRef = useRef(gameState)
+  const [sowing, setSowing] = useState<{ frames: SowFrame[]; index: number } | null>(null)
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
+  const sowingEndsAtRef = useRef(0)
+  const sowingRef = useRef(false)
 
-  /**
-   * Start a new game
-   */
-  const startGame = useCallback((mode: GameMode = 'vsAI', difficulty: Difficulty = 'medium') => {
-    setGameState({
-      board: createInitialBoard(),
-      currentPlayer: 1,
-      status: 'playing',
-      winner: null,
-      mode,
-      difficulty,
-      moveHistory: [],
-      lastMove: null,
-      undoState: null,
-    })
+  const commit = useCallback((next: GameState) => {
+    stateRef.current = next
+    setGameState(next)
   }, [])
 
-  /**
-   * Cancel any active animations
-   */
-  const cancelAnimations = useCallback(() => {
-    animationTimeoutsRef.current.forEach(clearTimeout)
-    animationTimeoutsRef.current = []
-    setIsAnimating(false)
+  const stopSowing = useCallback(() => {
+    timersRef.current.forEach(clearTimeout)
+    timersRef.current = []
+    sowingEndsAtRef.current = 0
+    sowingRef.current = false
+    setSowing(null)
   }, [])
 
-  /**
-   * Animate through board state steps
-   */
-  const animateMove = useCallback(
-    (
-      steps: Board[],
-      finalMove: Move,
-      savedUndoState: { board: Board; currentPlayer: Player; lastMove: Move | null } | null
-    ) => {
-      if (steps.length === 0) return
-
-      // Cancel any existing animations to prevent race conditions
-      cancelAnimations()
-
-      // If animation is off (0ms), apply final state immediately
-      if (animationDelayMs === 0) {
-        const finalBoard = steps[steps.length - 1]
-
-        setGameState(prev => {
-          // Check if game is over
-          if (isGameOver(finalBoard)) {
-            const { board: gameOverBoard, winner } = finalizeGame(finalBoard)
-            return {
-              ...prev,
-              board: gameOverBoard,
-              status: 'finished',
-              winner,
-              moveHistory: [...prev.moveHistory, finalMove],
-              lastMove: finalMove,
-              undoState: null,
-            }
-          }
-
-          // Determine next player
-          const nextPlayer: Player = finalMove.extraTurn
-            ? prev.currentPlayer
-            : prev.currentPlayer === 1
-              ? 2
-              : 1
-
-          return {
-            ...prev,
-            board: finalBoard,
-            currentPlayer: nextPlayer,
-            moveHistory: [...prev.moveHistory, finalMove],
-            lastMove: finalMove,
-            undoState: savedUndoState,
-          }
-        })
-        return
-      }
-
-      setIsAnimating(true)
-      const stepRef = { current: 0 } // Use ref to avoid stale closure
-
-      const animateNextStep = () => {
-        if (stepRef.current < steps.length) {
-          // Update board with current step
-          setGameState(prev => ({
-            ...prev,
-            board: steps[stepRef.current],
-          }))
-
-          stepRef.current++
-          const timeout = setTimeout(animateNextStep, animationDelayMs)
-          animationTimeoutsRef.current.push(timeout)
-        } else {
-          // Animation complete - finalize the move
-          try {
-            setGameState(prev => {
-              const finalBoard = steps[steps.length - 1]
-
-              // Check if game is over
-              if (isGameOver(finalBoard)) {
-                const { board: gameOverBoard, winner } = finalizeGame(finalBoard)
-                setIsAnimating(false)
-                animationTimeoutsRef.current = []
-                return {
-                  ...prev,
-                  board: gameOverBoard,
-                  status: 'finished',
-                  winner,
-                  moveHistory: [...prev.moveHistory, finalMove],
-                  lastMove: finalMove,
-                  undoState: null, // Clear undo on game over
-                }
-              }
-
-              // Determine next player (extra turn if last stone in own store)
-              const nextPlayer: Player = finalMove.extraTurn
-                ? prev.currentPlayer
-                : prev.currentPlayer === 1
-                  ? 2
-                  : 1
-
-              setIsAnimating(false)
-              animationTimeoutsRef.current = []
-              return {
-                ...prev,
-                board: finalBoard,
-                currentPlayer: nextPlayer,
-                moveHistory: [...prev.moveHistory, finalMove],
-                lastMove: finalMove,
-                undoState: savedUndoState,
-              }
-            })
-          } catch {
-            // Animation cleanup on error - reset state
-            setIsAnimating(false)
-            animationTimeoutsRef.current = []
-          }
-        }
-      }
-
-      animateNextStep()
-    },
-    [cancelAnimations, animationDelayMs]
-  )
-
-  /**
-   * Make a move with animation
-   */
-  const makeMove = useCallback(
-    (pitIndex: number) => {
-      // Don't allow moves during animation
-      if (isAnimating) return
-
-      setGameState(prev => {
-        // Validate move
-        if (prev.status !== 'playing') return prev
-        if (!isValidMove(prev.board, pitIndex, prev.currentPlayer)) return prev
-
-        // Save undo state for player 1 moves only
-        const newUndoState =
+  /** Apply one move to the state, then replay it as an animation. */
+  const applyMove = useCallback(
+    (prev: GameState, pitIndex: number) => {
+      const { board, move } = executeMove(prev.board, pitIndex, prev.currentPlayer)
+      const moveHistory = [...prev.moveHistory, move]
+      let next: GameState
+      if (isGameOver(board)) {
+        const { board: finalBoard, winner } = finalizeGame(board)
+        next = { ...prev, board: finalBoard, status: 'finished', winner, moveHistory, lastMove: move, undoState: null }
+      } else {
+        const other: Player = prev.currentPlayer === 1 ? 2 : 1
+        // Undo takes back the player's last move together with any replies to it
+        const undoState =
           prev.currentPlayer === 1
             ? {
                 board: prev.board,
                 currentPlayer: prev.currentPlayer,
                 lastMove: prev.lastMove,
+                moveCount: prev.moveHistory.length,
               }
-            : null
+            : prev.mode === 'vsAI'
+              ? prev.undoState
+              : null
+        next = {
+          ...prev,
+          board,
+          currentPlayer: move.extraTurn ? prev.currentPlayer : other,
+          moveHistory,
+          lastMove: move,
+          undoState,
+        }
+      }
+      commit(next)
 
-        // Execute move with animation
-        const { steps, finalMove } = executeMoveAnimated(prev.board, pitIndex, prev.currentPlayer)
-
-        // Start animation
-        animateMove(steps, finalMove, newUndoState)
-
-        return prev
+      stopSowing()
+      const frames = buildSowFrames(prev.board, move, next.board, stepMs)
+      if (frames.length === 0) return
+      sowingRef.current = true
+      setSowing({ frames, index: 0 })
+      let at = 0
+      frames.forEach((frame, i) => {
+        at += frame.ms
+        const last = i === frames.length - 1
+        timersRef.current.push(
+          setTimeout(() => {
+            if (last) {
+              sowingRef.current = false
+              timersRef.current = []
+            }
+            setSowing(last ? null : { frames, index: i + 1 })
+          }, at)
+        )
       })
+      sowingEndsAtRef.current = Date.now() + framesDuration(frames)
     },
-    [isAnimating, animateMove]
+    [commit, stopSowing, stepMs]
   )
 
-  /**
-   * Undo the last player move
-   */
+  const isAnimating = sowing !== null
+
+  /** Play a pit for the side to move. Ignored while stones are still moving. */
+  const makeMove = useCallback(
+    (pitIndex: number) => {
+      if (sowingRef.current) return
+      const prev = stateRef.current
+      if (prev.status !== 'playing') return
+      if (!isValidMove(prev.board, pitIndex, prev.currentPlayer)) return
+      applyMove(prev, pitIndex)
+    },
+    [applyMove]
+  )
+
+  /** Take back the player's last move (and the opponent's replies to it). */
   const undoMove = useCallback(() => {
-    // A move being sown cannot be taken back; the sowing would overwrite the restored board
-    if (isAnimating) return
-    setGameState(prev => {
-      if (!prev.undoState) return prev
-      if (prev.status !== 'playing') return prev
-      if (prev.currentPlayer !== 2) return prev // Can only undo when it's AI's turn (after player moved)
-
-      return {
-        ...prev,
-        board: prev.undoState.board,
-        currentPlayer: prev.undoState.currentPlayer,
-        lastMove: prev.undoState.lastMove,
-        // Drop the undone move from the history so counts and the move list stay in step
-        moveHistory: prev.moveHistory.slice(0, -1),
-        undoState: null, // Clear undo state after using it
-      }
+    if (sowingRef.current) return
+    const prev = stateRef.current
+    if (!prev.undoState || prev.status !== 'playing') return
+    const { board, currentPlayer, lastMove, moveCount } = prev.undoState
+    commit({
+      ...prev,
+      board,
+      currentPlayer,
+      lastMove,
+      moveHistory: prev.moveHistory.slice(0, moveCount ?? prev.moveHistory.length - 1),
+      undoState: null,
     })
-  }, [isAnimating])
+  }, [commit])
 
-  /**
-   * Plays the opponent's chosen move with animation
-   */
-  const playAIMove = useCallback(
-    (aiMove: number) => {
-      setGameState(prev => {
-        if (prev.status !== 'playing') return prev
-        if (prev.mode !== 'vsAI') return prev
-        if (prev.currentPlayer !== 2) return prev // AI is player 2
-
-        const validMoves = getValidMoves(prev.board, 2)
-        if (validMoves.length === 0) return prev
-        const move = validMoves.includes(aiMove) ? aiMove : validMoves[0]
-
-        // Execute move with animation
-        const { steps, finalMove } = executeMoveAnimated(prev.board, move, 2)
-
-        // Start animation
-        animateMove(steps, finalMove, null)
-
-        return prev
-      })
+  const startGame = useCallback(
+    (mode: GameMode = 'vsAI', difficulty: Difficulty = 'medium') => {
+      stopSowing()
+      commit(freshState(mode, difficulty))
     },
-    [animateMove]
+    [commit, stopSowing]
   )
 
+  // The opponent is thinking whenever it is their turn in a game against a character
+  const isAIThinking =
+    gameState.status === 'playing' && gameState.mode === 'vsAI' && gameState.currentPlayer === 2
+
   /**
-   * Ask for the opponent's move when it is their turn. The search runs in a worker; the reply
-   * lands after the larger of the search time and a minimum thinking time.
+   * The search starts as soon as it is the opponent's turn and runs while the player's stones
+   * are still being sown. The reply lands when the search is done, the stones have settled,
+   * and at least MIN_REPLY_MS has passed: whichever is latest. No delay is added on top.
    */
   useEffect(() => {
-    if (
-      gameState.status === 'playing' &&
-      gameState.mode === 'vsAI' &&
-      gameState.currentPlayer === 2 &&
-      !isAnimating &&
-      !aiMoveScheduledRef.current // Prevent duplicate scheduling
-    ) {
-      aiMoveScheduledRef.current = true
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setIsAIThinking(true)
-
-      // Variable thinking time based on difficulty
-      const thinkingTime = {
-        easy: AI_THINKING_TIME.EASY_BASE + Math.random() * AI_THINKING_TIME.EASY_VARIANCE,
-        medium: AI_THINKING_TIME.MEDIUM_BASE + Math.random() * AI_THINKING_TIME.MEDIUM_VARIANCE,
-        hard: AI_THINKING_TIME.HARD_BASE + Math.random() * AI_THINKING_TIME.HARD_VARIANCE,
-      }[gameState.difficulty]
-
-      let cancelled = false
-      let timeout: ReturnType<typeof setTimeout> | undefined
-      const startedAt = Date.now()
-      const land = (move: number) => {
+    if (!isAIThinking) return
+    const board = gameState.board
+    const startedAt = Date.now()
+    let cancelled = false
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    requestAIMove(board, 2, gameState.difficulty)
+      // A failed search still has to move: the first legal pit stands in
+      .catch(() => -1)
+      .then(choice => {
         if (cancelled) return
-        const wait = Math.max(0, thinkingTime - (Date.now() - startedAt))
+        const landAt = Math.max(startedAt + MIN_REPLY_MS, sowingEndsAtRef.current + REPLY_PAUSE_MS)
         timeout = setTimeout(() => {
-          if (cancelled) return
-          playAIMove(move)
-          setIsAIThinking(false)
-          aiMoveScheduledRef.current = false
-        }, wait)
-      }
-      requestAIMove(gameState.board, 2, gameState.difficulty)
-        .then(land)
-        // A failed search still has to move: playAIMove substitutes the first legal pit
-        .catch(() => land(-1))
-
-      return () => {
-        cancelled = true
-        clearTimeout(timeout)
-        setIsAIThinking(false)
-        aiMoveScheduledRef.current = false
-      }
-    } else {
-      // Ensure thinking state is false when not AI's turn
-      setIsAIThinking(false)
-      aiMoveScheduledRef.current = false
-    }
-  }, [
-    gameState.status,
-    gameState.mode,
-    gameState.currentPlayer,
-    gameState.difficulty,
-    gameState.board,
-    isAnimating,
-    playAIMove,
-  ])
-
-  /**
-   * Cleanup animation timeouts on unmount
-   */
-  useEffect(() => {
+          const prev = stateRef.current
+          if (cancelled || prev.board !== board || prev.currentPlayer !== 2) return
+          const legal = getValidMoves(prev.board, 2)
+          if (legal.length === 0) return
+          applyMove(prev, legal.includes(choice) ? choice : legal[0])
+        }, Math.max(0, landAt - Date.now()))
+      })
     return () => {
-      animationTimeoutsRef.current.forEach(clearTimeout)
-      animationTimeoutsRef.current = []
+      cancelled = true
+      clearTimeout(timeout)
     }
+  }, [isAIThinking, gameState.board, gameState.difficulty, applyMove])
+
+  // Stop any pending frames on unmount
+  useEffect(() => {
+    const timers = timersRef
+    return () => timers.current.forEach(clearTimeout)
   }, [])
 
-  /**
-   * Reset game
-   */
   const resetGame = useCallback(() => {
-    // Cancel any active animations before resetting
-    cancelAnimations()
-    startGame(gameState.mode, gameState.difficulty)
-  }, [gameState.mode, gameState.difficulty, startGame, cancelAnimations])
+    startGame(stateRef.current.mode, stateRef.current.difficulty)
+  }, [startGame])
 
-  /**
-   * Change difficulty
-   */
-  const setDifficulty = useCallback((difficulty: Difficulty) => {
-    setGameState(prev => ({ ...prev, difficulty }))
-  }, [])
+  const setDifficulty = useCallback(
+    (difficulty: Difficulty) => commit({ ...stateRef.current, difficulty }),
+    [commit]
+  )
 
-  /**
-   * Change game mode
-   */
-  const setMode = useCallback((mode: GameMode) => {
-    setGameState(prev => ({ ...prev, mode }))
-  }, [])
+  const setMode = useCallback((mode: GameMode) => commit({ ...stateRef.current, mode }), [commit])
 
-  /**
-   * Get valid moves for current player
-   */
-  const getValidMovesForCurrentPlayer = useCallback(() => {
-    return getValidMoves(gameState.board, gameState.currentPlayer)
-  }, [gameState.board, gameState.currentPlayer])
+  const getValidMovesForCurrentPlayer = useCallback(
+    () => getValidMoves(gameState.board, gameState.currentPlayer),
+    [gameState.board, gameState.currentPlayer]
+  )
 
-  /**
-   * Restore a saved game state
-   */
-  const restoreGameState = useCallback((savedState: GameState) => {
-    setGameState(savedState)
-  }, [])
+  const restoreGameState = useCallback(
+    (savedState: GameState) => {
+      stopSowing()
+      commit(savedState)
+    },
+    [commit, stopSowing]
+  )
+
+  const frame = sowing ? sowing.frames[sowing.index] : null
 
   return {
     gameState,
+    /** The counts to draw: the animation frame while sowing, the real board otherwise */
+    displayPits: frame ? frame.pits : gameState.board.pits,
+    sowFrame: frame,
     isAIThinking,
     isAnimating,
     startGame,

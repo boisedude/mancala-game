@@ -25,6 +25,8 @@ export interface GameState {
     board: Board
     currentPlayer: Player
     lastMove: Move | null
+    /** Moves in the history when this position was saved; undo trims back to it */
+    moveCount?: number
   } | null
 }
 

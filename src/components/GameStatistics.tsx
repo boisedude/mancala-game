@@ -48,11 +48,9 @@ export function GameStatistics({
     return { extraTurns: extra, captures: count, captured: total }
   }, [gameState.moveHistory])
 
-  if (gameState.status === 'setup') return null
-
   const moves = gameState.moveHistory.length
   return (
-    <p className="text-center text-sm text-muted-foreground">
+    <p className="text-sm text-muted-foreground">
       {formatDuration(gameDuration)}, {moves} {moves === 1 ? 'move' : 'moves'}, {extraTurns} extra{' '}
       {extraTurns === 1 ? 'turn' : 'turns'}, {captures} {captures === 1 ? 'capture' : 'captures'} (
       {captured} {captured === 1 ? 'stone' : 'stones'}), best capture {highestCaptureThisGame}

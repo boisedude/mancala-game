@@ -24,12 +24,12 @@ const DEFAULT_SETTINGS: GameSettings = {
   hapticFeedback: true,
 }
 
-// Animation speed to milliseconds mapping
+// Sowing speed: milliseconds per stone
 export const ANIMATION_SPEED_MS: Record<AnimationSpeed, number> = {
   off: 0,
-  fast: 75,
-  normal: 150,
-  slow: 300,
+  fast: 80,
+  normal: 125,
+  slow: 200,
 }
 
 export function useGameSettings() {
