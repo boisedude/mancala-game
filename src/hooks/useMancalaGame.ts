@@ -10,16 +10,17 @@ import {
   finalizeGame,
   getValidMoves,
 } from '@/lib/mancalaRules'
-import { selectAIMove } from '@/lib/aiStrategies'
+import { requestAIMove } from '@/lib/aiClient'
 
-// AI thinking time constants (in milliseconds)
+// Minimum thinking time before the opponent's reply lands (in milliseconds). The search runs
+// in a worker at the same time; Bentley's takes about 700 ms, so his reply lands within ~1.2 s.
 const AI_THINKING_TIME = {
   EASY_BASE: 400,
   EASY_VARIANCE: 200,
-  MEDIUM_BASE: 700,
+  MEDIUM_BASE: 600,
   MEDIUM_VARIANCE: 300,
-  HARD_BASE: 1200,
-  HARD_VARIANCE: 400,
+  HARD_BASE: 850,
+  HARD_VARIANCE: 300,
 } as const
 
 export function useMancalaGame(
@@ -248,35 +249,34 @@ export function useMancalaGame(
   }, [isAnimating])
 
   /**
-   * AI makes a move (triggered by useEffect) with animation
+   * Plays the opponent's chosen move with animation
    */
-  const makeAIMove = useCallback(() => {
-    // Don't allow AI moves during animation
-    if (isAnimating) return
+  const playAIMove = useCallback(
+    (aiMove: number) => {
+      setGameState(prev => {
+        if (prev.status !== 'playing') return prev
+        if (prev.mode !== 'vsAI') return prev
+        if (prev.currentPlayer !== 2) return prev // AI is player 2
 
-    setGameState(prev => {
-      if (prev.status !== 'playing') return prev
-      if (prev.mode !== 'vsAI') return prev
-      if (prev.currentPlayer !== 2) return prev // AI is player 2
+        const validMoves = getValidMoves(prev.board, 2)
+        if (validMoves.length === 0) return prev
+        const move = validMoves.includes(aiMove) ? aiMove : validMoves[0]
 
-      const validMoves = getValidMoves(prev.board, 2)
-      if (validMoves.length === 0) return prev
+        // Execute move with animation
+        const { steps, finalMove } = executeMoveAnimated(prev.board, move, 2)
 
-      // Select AI move
-      const aiMove = selectAIMove(prev.board, 2, prev.difficulty)
+        // Start animation
+        animateMove(steps, finalMove, null)
 
-      // Execute move with animation
-      const { steps, finalMove } = executeMoveAnimated(prev.board, aiMove, 2)
-
-      // Start animation
-      animateMove(steps, finalMove, null)
-
-      return prev
-    })
-  }, [isAnimating, animateMove])
+        return prev
+      })
+    },
+    [animateMove]
+  )
 
   /**
-   * Trigger AI move after a delay
+   * Ask for the opponent's move when it is their turn. The search runs in a worker; the reply
+   * lands after the larger of the search time and a minimum thinking time.
    */
   useEffect(() => {
     if (
@@ -297,13 +297,26 @@ export function useMancalaGame(
         hard: AI_THINKING_TIME.HARD_BASE + Math.random() * AI_THINKING_TIME.HARD_VARIANCE,
       }[gameState.difficulty]
 
-      const timeout = setTimeout(() => {
-        makeAIMove()
-        setIsAIThinking(false)
-        aiMoveScheduledRef.current = false
-      }, thinkingTime)
+      let cancelled = false
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      const startedAt = Date.now()
+      const land = (move: number) => {
+        if (cancelled) return
+        const wait = Math.max(0, thinkingTime - (Date.now() - startedAt))
+        timeout = setTimeout(() => {
+          if (cancelled) return
+          playAIMove(move)
+          setIsAIThinking(false)
+          aiMoveScheduledRef.current = false
+        }, wait)
+      }
+      requestAIMove(gameState.board, 2, gameState.difficulty)
+        .then(land)
+        // A failed search still has to move: playAIMove substitutes the first legal pit
+        .catch(() => land(-1))
 
       return () => {
+        cancelled = true
         clearTimeout(timeout)
         setIsAIThinking(false)
         aiMoveScheduledRef.current = false
@@ -318,8 +331,9 @@ export function useMancalaGame(
     gameState.mode,
     gameState.currentPlayer,
     gameState.difficulty,
+    gameState.board,
     isAnimating,
-    makeAIMove,
+    playAIMove,
   ])
 
   /**

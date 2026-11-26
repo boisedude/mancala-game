@@ -1,56 +1,87 @@
-// AI Strategies for Mancala
+// Opponent move selection: Bella (easy), Coop (medium), Bentley (hard)
 
 import type { Board, Player, Difficulty } from '@/types/mancala.types'
-import {
-  getValidMoves,
-  executeMove,
-  calculateScore,
-  isGameOver,
-  finalizeGame,
-  getPlayerStore,
-} from './mancalaRules'
+import { getValidMoves, executeMove, getPlayerStore } from './mancalaRules'
+import { searchBestMove } from './engine'
 
-// AI Strategy Constants
+// Bella's scoring weights (she plays one move ahead and often misses things)
 const AI_CONSTANTS = {
-  // Minimax search depth for hard AI
-  HARD_AI_DEPTH: 6,
-
-  // Easy AI scoring weights
   EASY_STONE_GAIN_WEIGHT: 2,
   EASY_EXTRA_TURN_BONUS: 10,
   EASY_CAPTURE_MULTIPLIER: 3,
   EASY_RANDOMNESS_FACTOR: 15,
   EASY_EXTRA_TURN_NOTICE_CHANCE: 0.3,
   EASY_CAPTURE_NOTICE_CHANCE: 0.3,
-
-  // Medium AI scoring weights
-  MEDIUM_EXTRA_TURN_BONUS: 50,
-  MEDIUM_CAPTURE_MULTIPLIER: 10,
-
-  // Board evaluation weights
-  MOBILITY_WEIGHT: 0.5,
 } as const
 
+/** Bentley's thinking budget in the worker, and the hint budget. */
+export const BENTLEY_TIME_MS = 700
+export const HINT_TIME_MS = 400
+/** Coop searches this many moves ahead and picks among moves within COOP_MARGIN centi-stones. */
+export const COOP_DEPTH = 3
+const COOP_MARGIN = 100
+
+export interface AIMoveOptions {
+  /** Override the search budget (the synchronous fallback uses a much smaller one). */
+  timeMs?: number
+  /** Node cap as well as the time budget (the main-thread fallback uses one). */
+  maxNodes?: number
+  /** A hint: Bentley's strength, no variety, so the same position gives the same hint. */
+  hint?: boolean
+}
+
 /**
- * Selects best move for AI based on difficulty
+ * Selects a move for the given player at the given difficulty
  */
-export function selectAIMove(board: Board, player: Player, difficulty: Difficulty): number {
+export function selectAIMove(
+  board: Board,
+  player: Player,
+  difficulty: Difficulty,
+  options: AIMoveOptions = {}
+): number {
   const validMoves = getValidMoves(board, player)
 
   if (validMoves.length === 0) {
     throw new Error('No valid moves available for AI')
   }
 
+  if (options.hint) {
+    return searchBestMove(board, player, {
+      timeMs: options.timeMs ?? HINT_TIME_MS,
+      maxNodes: options.maxNodes,
+      varietyMargin: -1,
+    }).move
+  }
+
   switch (difficulty) {
     case 'easy':
       return selectRandomMove(validMoves, board, player)
     case 'medium':
-      return selectGreedyMove(board, player, validMoves)
+      return searchBestMove(board, player, {
+        maxDepth: COOP_DEPTH,
+        timeMs: options.timeMs ?? 300,
+        maxNodes: options.maxNodes,
+        varietyMargin: COOP_MARGIN,
+        clearTT: true,
+      }).move
     case 'hard':
-      return selectMinimaxMove(board, player, validMoves)
+      return searchBestMove(board, player, {
+        timeMs: options.timeMs ?? BENTLEY_TIME_MS,
+        maxNodes: options.maxNodes,
+        varietyMargin: bentleyVariety(board),
+      }).move
     default:
       return selectRandomMove(validMoves, board, player)
   }
+}
+
+/**
+ * In the first few moves Bentley picks among moves within a fifth of a stone of the best, so
+ * openings vary; after that only among moves the search scores exactly equal.
+ */
+function bentleyVariety(board: Board): number {
+  const stored = board.pits[6] + board.pits[13]
+  return stored <= 4 ? 20 : 0
 }
 
 /**
@@ -91,150 +122,4 @@ function selectRandomMove(validMoves: number[], board: Board, player: Player): n
   const selected = topHalf[Math.floor(Math.random() * topHalf.length)]
 
   return selected.move
-}
-
-/**
- * Medium AI: Greedy strategy with some heuristics
- */
-function selectGreedyMove(board: Board, player: Player, validMoves: number[]): number {
-  let bestMove = validMoves[0]
-  let bestScore = -Infinity
-
-  for (const move of validMoves) {
-    const { board: newBoard, move: moveInfo } = executeMove(board, move, player)
-    let score = 0
-
-    // Prioritize extra turns
-    if (moveInfo.extraTurn) {
-      score += AI_CONSTANTS.MEDIUM_EXTRA_TURN_BONUS
-    }
-
-    // Prioritize captures
-    if (moveInfo.capturedStones) {
-      score += moveInfo.capturedStones * AI_CONSTANTS.MEDIUM_CAPTURE_MULTIPLIER
-    }
-
-    // Consider immediate stone gain
-    const playerStore = getPlayerStore(player)
-    score += newBoard.pits[playerStore] - board.pits[playerStore]
-
-    if (score > bestScore) {
-      bestScore = score
-      bestMove = move
-    }
-  }
-
-  return bestMove
-}
-
-/**
- * Hard AI: Minimax with alpha-beta pruning (limited depth)
- */
-function selectMinimaxMove(board: Board, player: Player, validMoves: number[]): number {
-  let bestMove = validMoves[0]
-  let bestValue = -Infinity
-
-  for (const move of validMoves) {
-    const { board: newBoard, move: moveInfo } = executeMove(board, move, player)
-
-    // If extra turn, same player goes again (max node)
-    const value = moveInfo.extraTurn
-      ? minimax(newBoard, player, player, AI_CONSTANTS.HARD_AI_DEPTH - 1, -Infinity, Infinity, true)
-      : minimax(newBoard, player, player === 1 ? 2 : 1, AI_CONSTANTS.HARD_AI_DEPTH - 1, -Infinity, Infinity, false)
-
-    if (value > bestValue) {
-      bestValue = value
-      bestMove = move
-    }
-  }
-
-  return bestMove
-}
-
-/**
- * Minimax algorithm with alpha-beta pruning
- */
-function minimax(
-  board: Board,
-  aiPlayer: Player,
-  currentPlayer: Player,
-  depth: number,
-  alpha: number,
-  beta: number,
-  isMaximizing: boolean
-): number {
-  // Terminal conditions
-  if (depth === 0 || isGameOver(board)) {
-    if (isGameOver(board)) {
-      const { board: finalBoard } = finalizeGame(board)
-      return evaluateBoard(finalBoard, aiPlayer)
-    }
-    return evaluateBoard(board, aiPlayer)
-  }
-
-  const validMoves = getValidMoves(board, currentPlayer)
-
-  // No valid moves (shouldn't happen in normal game flow)
-  if (validMoves.length === 0) {
-    return evaluateBoard(board, aiPlayer)
-  }
-
-  if (isMaximizing) {
-    let maxValue = -Infinity
-
-    for (const move of validMoves) {
-      const { board: newBoard, move: moveInfo } = executeMove(board, move, currentPlayer)
-
-      const value = moveInfo.extraTurn
-        ? minimax(newBoard, aiPlayer, currentPlayer, depth - 1, alpha, beta, true)
-        : minimax(newBoard, aiPlayer, currentPlayer === 1 ? 2 : 1, depth - 1, alpha, beta, false)
-
-      maxValue = Math.max(maxValue, value)
-      alpha = Math.max(alpha, value)
-
-      if (beta <= alpha) break // Beta cutoff
-    }
-
-    return maxValue
-  } else {
-    let minValue = Infinity
-
-    for (const move of validMoves) {
-      const { board: newBoard, move: moveInfo } = executeMove(board, move, currentPlayer)
-
-      const value = moveInfo.extraTurn
-        ? minimax(newBoard, aiPlayer, currentPlayer, depth - 1, alpha, beta, false)
-        : minimax(newBoard, aiPlayer, currentPlayer === 1 ? 2 : 1, depth - 1, alpha, beta, true)
-
-      minValue = Math.min(minValue, value)
-      beta = Math.min(beta, value)
-
-      if (beta <= alpha) break // Alpha cutoff
-    }
-
-    return minValue
-  }
-}
-
-/**
- * Evaluates board position for AI
- */
-function evaluateBoard(board: Board, aiPlayer: Player): number {
-  // Base score: difference in stores
-  const baseScore = calculateScore(board, aiPlayer)
-
-  // Bonus for stones in pits (mobility)
-  const aiPitStones = (aiPlayer === 1 ? [0, 1, 2, 3, 4, 5] : [7, 8, 9, 10, 11, 12]).reduce(
-    (sum, pit) => sum + board.pits[pit],
-    0
-  )
-
-  const opponentPitStones = (aiPlayer === 1 ? [7, 8, 9, 10, 11, 12] : [0, 1, 2, 3, 4, 5]).reduce(
-    (sum, pit) => sum + board.pits[pit],
-    0
-  )
-
-  const mobilityScore = (aiPitStones - opponentPitStones) * AI_CONSTANTS.MOBILITY_WEIGHT
-
-  return baseScore + mobilityScore
 }

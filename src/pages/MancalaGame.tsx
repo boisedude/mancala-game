@@ -1,6 +1,6 @@
 // Main Mancala game page
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Board } from '@/components/Board'
 import { GameControls } from '@/components/GameControls'
 import { LeaderboardDialog } from '@/components/LeaderboardDialog'
@@ -29,8 +29,9 @@ import { useCharacterSelection, getCharacterIdFromUrl, getDifficultyFromUrl } fr
 import { AchievementToast } from '@/components/AchievementToast'
 import { P1_STORE, P2_STORE } from '@/lib/mancalaRules'
 import { STORAGE_KEYS } from '@/lib/storageKeys'
+import { requestHint } from '@/lib/aiClient'
 import { UI_TIMING } from '@/lib/constants'
-import type { Difficulty, GameMode } from '@/types/mancala.types'
+import type { Board as BoardState, Difficulty, GameMode } from '@/types/mancala.types'
 import { ArrowLeftIcon, VolumeIcon, VolumeOffIcon, HelpIcon } from '@shared/icons'
 import type { SavedGame } from '@/hooks/useGamePersistence'
 
@@ -396,16 +397,51 @@ export default function MancalaGame() {
     setSavedGameData(null)
   }
 
+  // Hint: Bentley's choice for the human's move. It belongs to one board, so it clears itself
+  // once that board is gone (the human moves, undoes, or starts a new game).
+  const [hint, setHint] = useState<{ pit: number; board: BoardState } | null>(null)
+  const [hintPending, setHintPending] = useState(false)
+  const boardRef = useRef(gameState.board)
+  useEffect(() => {
+    boardRef.current = gameState.board
+  }, [gameState.board])
+  const hintPit =
+    hint && hint.board === gameState.board && gameState.currentPlayer === 1 ? hint.pit : null
+  const canHint =
+    gameState.mode === 'vsAI' &&
+    gameState.status === 'playing' &&
+    gameState.currentPlayer === 1 &&
+    !isAnimating &&
+    !isAIThinking &&
+    !hintPending
+  const handleHint = () => {
+    if (!canHint) return
+    const board = gameState.board
+    setHintPending(true)
+    requestHint(board, 1)
+      .then(pit => {
+        if (boardRef.current === board) setHint({ pit, board })
+      })
+      .catch(() => {})
+      .finally(() => setHintPending(false))
+  }
+
   // Wrap makeMove with haptic feedback
   const handleMakeMove = (pitIndex: number) => {
     vibrate('light')
+    setHint(null)
     makeMove(pitIndex)
+  }
+
+  const handleUndo = () => {
+    setHint(null)
+    undoMove()
   }
 
   // Keyboard controls
   const { activePit } = useKeyboardControls({
     onPitSelect: handleMakeMove,
-    onUndo: undoMove,
+    onUndo: handleUndo,
     onNewGame: handleNewGame,
     onShowHelp: () => setShowKeyboardHelp(true),
     validMoves: getValidMovesForCurrentPlayer(),
@@ -523,6 +559,7 @@ export default function MancalaGame() {
             activePit={activePit}
             isReducedMotion={isReducedMotion}
             opponentName={opponent}
+            hintPit={hintPit}
           />
         </div>
 
@@ -535,8 +572,11 @@ export default function MancalaGame() {
           onShowLeaderboard={() => setShowLeaderboard(true)}
           onShowHowToPlay={() => setShowHowToPlay(true)}
           onShowSettings={() => setShowSettings(true)}
-          onUndo={undoMove}
+          onUndo={handleUndo}
           canUndo={gameState.undoState !== null && gameState.currentPlayer === 2}
+          onHint={gameState.mode === 'vsAI' ? handleHint : undefined}
+          canHint={canHint}
+          hintPending={hintPending}
         />
 
         {inSetup && (

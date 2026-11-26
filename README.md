@@ -84,17 +84,17 @@ Production files will be in the `dist/` directory.
 
 ## AI Difficulty Levels
 
-**Easy AI**
-- Random move selection from valid moves
-- Perfect for learning the game mechanics
+**Bella (easy)**
+- Looks one move ahead, often misses extra turns and captures, and picks with plenty of randomness
+- Good for learning the game mechanics
 
-**Medium AI**
-- Greedy algorithm with tactical scoring
-- Prioritizes extra turns and captures
+**Coop (medium)**
+- Searches three moves ahead (an extra turn does not count as a move) and picks among moves within about one stone of his best
 
-**Hard AI**
-- Minimax algorithm with alpha-beta pruning (depth 6)
-- Challenging opponent that plans several moves ahead
+**Bentley (hard)**
+- Iterative-deepening alpha-beta search with a transposition table, about 700 ms per move in a Web Worker
+- Typically sees 13 moves ahead in the opening and 14 to 18 in the middlegame, and solves the game exactly once about 24 or fewer stones are left in the pits
+- The Hint button asks Bentley's engine (about 400 ms) for your best move
 
 ## Project Structure
 
@@ -118,7 +118,9 @@ src/
 │   └── ...                    # Additional game hooks
 ├── lib/
 │   ├── mancalaRules.ts        # Game rules engine
-│   └── aiStrategies.ts        # AI algorithms
+│   ├── aiStrategies.ts        # Bella, Coop and Bentley move selection
+│   ├── engine.ts              # Search engine (Bentley, Coop, hints)
+│   └── aiClient.ts            # Runs the search in a Web Worker
 └── types/
     └── mancala.types.ts       # TypeScript definitions
 ```

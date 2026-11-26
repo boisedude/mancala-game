@@ -18,6 +18,8 @@ interface BoardProps {
   isReducedMotion?: boolean
   activePit?: number | null
   opponentName?: string
+  /** Pit suggested by Hint, marked with a static ring until the board changes. */
+  hintPit?: number | null
 }
 
 interface PreviewData {
@@ -40,7 +42,8 @@ export function Board({
   gameMode,
   isReducedMotion = false,
   activePit = null,
-  opponentName = 'AI',
+  opponentName = 'Opponent',
+  hintPit = null,
 }: BoardProps) {
   const [hoveredPit, setHoveredPit] = useState<number | null>(null)
   const [previewData, setPreviewData] = useState<PreviewData | null>(null)
@@ -79,6 +82,7 @@ export function Board({
       isLastPit={previewData?.lastPit === pitIndex}
       isReducedMotion={isReducedMotion}
       isKeyboardActive={activePit === pitIndex}
+      isHint={hintPit === pitIndex}
     />
   )
 
@@ -89,6 +93,8 @@ export function Board({
         ? 'Go again'
         : 'Regular move'
     : ''
+
+  const hintText = hintPit !== null ? `Hint: pit ${hintPit < 6 ? hintPit + 1 : 12 - hintPit + 1}` : ''
 
   return (
     <div className="w-full">
@@ -126,7 +132,10 @@ export function Board({
         </div>
       </div>
       <p className="mt-2 h-5 text-center text-sm text-muted-foreground" aria-hidden="true">
-        {hoveredPit !== null ? previewNote : ''}
+        {hoveredPit !== null ? previewNote : hintText}
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {hintText}
       </p>
     </div>
   )

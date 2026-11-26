@@ -29,17 +29,17 @@ describe('undo and animation', () => {
     expect(result.current.gameState.lastMove).toBeNull()
   })
 
-  it('ignores undo while the opponent move is animating', () => {
+  it('ignores undo while the opponent move is animating', async () => {
     const { result } = playOneMove('hard')
-    // Step forward until the AI has started animating
+    // Step forward until the opponent's move (searched off the timer queue) has started animating
     for (let i = 0; i < 80 && !result.current.isAnimating; i++) {
-      act(() => {
+      await act(async () => {
         jest.advanceTimersByTime(50)
       })
     }
     expect(result.current.isAnimating).toBe(true)
     act(() => result.current.undoMove())
-    act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(3000)
     })
     // The AI move must have landed on a coherent board: total stones conserved and history has 2 moves
@@ -50,5 +50,17 @@ describe('undo and animation', () => {
     // After the opponent's move it must be the player's turn again (unless it was an extra turn)
     const last = result.current.gameState.lastMove!
     expect(result.current.gameState.currentPlayer).toBe(last.extraTurn ? 2 : 1)
+  })
+
+  it('undo while the opponent is thinking cancels the reply', async () => {
+    const { result } = playOneMove('hard')
+    expect(result.current.gameState.currentPlayer).toBe(2)
+    act(() => result.current.undoMove())
+    await act(async () => {
+      jest.advanceTimersByTime(3000)
+    })
+    expect(result.current.gameState.currentPlayer).toBe(1)
+    expect(result.current.gameState.moveHistory).toHaveLength(0)
+    expect(result.current.gameState.board.pits).toEqual([4, 4, 4, 4, 4, 4, 0, 4, 4, 4, 4, 4, 4, 0])
   })
 })

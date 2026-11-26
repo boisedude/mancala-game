@@ -15,6 +15,9 @@ interface GameControlsProps {
   onShowSettings?: () => void
   onUndo?: () => void
   canUndo?: boolean
+  onHint?: () => void
+  canHint?: boolean
+  hintPending?: boolean
 }
 
 export const GameControls = memo(function GameControls({
@@ -28,6 +31,9 @@ export const GameControls = memo(function GameControls({
   onShowSettings,
   onUndo,
   canUndo = false,
+  onHint,
+  canHint = false,
+  hintPending = false,
 }: GameControlsProps) {
   const isSetup = gameStatus === 'setup'
   return (
@@ -45,6 +51,19 @@ export const GameControls = memo(function GameControls({
           aria-label="Undo last move"
         >
           Undo
+        </Button>
+      )}
+
+      {onHint && gameStatus === 'playing' && (
+        <Button
+          onClick={onHint}
+          variant="outline"
+          disabled={!canHint}
+          className="h-11 px-4"
+          aria-label="Hint: suggest a move"
+          aria-busy={hintPending}
+        >
+          Hint
         </Button>
       )}
 

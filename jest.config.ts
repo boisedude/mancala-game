@@ -14,6 +14,7 @@ const config: Config = {
   ],
   setupFilesAfterEnv: ['<rootDir>/src/setupTests.ts'],
   moduleNameMapper: {
+    '^@/lib/createAIWorker$': '<rootDir>/src/lib/createAIWorker.jest.ts',
     '^@/(.*)$': '<rootDir>/src/$1',
     '^@shared/(.*)$': '<rootDir>/shared/$1',
     '^react$': '<rootDir>/node_modules/react',

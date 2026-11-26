@@ -17,6 +17,7 @@ interface PitProps {
   isLastPit?: boolean
   isReducedMotion?: boolean
   isKeyboardActive?: boolean
+  isHint?: boolean
 }
 
 const MAX_VISIBLE_STONES = 14
@@ -35,6 +36,7 @@ export function Pit({
   isLastPit = false,
   isReducedMotion = false,
   isKeyboardActive = false,
+  isHint = false,
 }: PitProps) {
   const previewing = isPreviewActive && willReceiveStone
 
@@ -49,7 +51,7 @@ export function Pit({
         'group flex min-h-11 w-full min-w-0 flex-col items-center gap-1 rounded-md bg-transparent p-0 outline-none',
         isClickable ? 'cursor-pointer touch-manipulation' : 'cursor-default'
       )}
-      aria-label={`Pit ${label ?? pitIndex + 1} with ${stones} stones${isClickable ? ', click to play' : ', not playable'}`}
+      aria-label={`Pit ${label ?? pitIndex + 1} with ${stones} stones${isClickable ? ', click to play' : ', not playable'}${isHint ? ', suggested by hint' : ''}`}
       aria-disabled={!isClickable}
       tabIndex={isClickable ? 0 : -1}
     >
@@ -62,7 +64,8 @@ export function Pit({
           isClickable && 'group-hover:ring-2 group-focus-visible:ring-2',
           isKeyboardActive && 'ring-2',
           !isClickable && previewing && 'ring-1 ring-primary/40',
-          isPreviewActive && isLastPit && 'ring-2'
+          isPreviewActive && isLastPit && 'ring-2',
+          isHint && 'pit-hint'
         )}
       >
         {Array.from({ length: Math.min(stones, MAX_VISIBLE_STONES) }).map((_, i) => (
