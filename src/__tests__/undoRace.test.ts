@@ -4,8 +4,8 @@ import { renderHook, act } from '@testing-library/react'
 import { useMancalaGame } from '@/hooks/useMancalaGame'
 
 describe('undo and animation', () => {
-  beforeEach(() => jest.useFakeTimers())
-  afterEach(() => jest.useRealTimers())
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
 
   function playOneMove(difficulty: 'easy' | 'medium' | 'hard' = 'medium') {
     const hook = renderHook(() => useMancalaGame(150, difficulty))
@@ -13,7 +13,7 @@ describe('undo and animation', () => {
     // Pit 0 holds 4 stones and ends in pit 4: no extra turn, no capture
     act(() => hook.result.current.makeMove(0))
     act(() => {
-      jest.advanceTimersByTime(1000)
+      vi.advanceTimersByTime(1000)
     })
     return hook
   }
@@ -34,13 +34,13 @@ describe('undo and animation', () => {
     // Step forward until the opponent's move (searched off the timer queue) has started animating
     for (let i = 0; i < 80 && !result.current.isAnimating; i++) {
       await act(async () => {
-        jest.advanceTimersByTime(50)
+        vi.advanceTimersByTime(50)
       })
     }
     expect(result.current.isAnimating).toBe(true)
     act(() => result.current.undoMove())
     await act(async () => {
-      jest.advanceTimersByTime(3000)
+      vi.advanceTimersByTime(3000)
     })
     // The AI move must have landed on a coherent board: total stones conserved and history has 2 moves
     const total = result.current.gameState.board.pits.reduce((a, b) => a + b, 0)
@@ -57,7 +57,7 @@ describe('undo and animation', () => {
     expect(result.current.gameState.currentPlayer).toBe(2)
     act(() => result.current.undoMove())
     await act(async () => {
-      jest.advanceTimersByTime(3000)
+      vi.advanceTimersByTime(3000)
     })
     expect(result.current.gameState.currentPlayer).toBe(1)
     expect(result.current.gameState.moveHistory).toHaveLength(0)

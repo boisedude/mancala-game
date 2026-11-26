@@ -1,5 +1,6 @@
 // Continue Game Dialog - appears when a saved game is detected
 
+import { useState } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,8 @@ export function ContinueGameDialog({
   onContinue,
   onNewGame,
 }: ContinueGameDialogProps) {
+  // The clock is read once, when the dialog first renders; "Today" and "Yesterday" need no ticking
+  const [now] = useState(() => new Date())
   if (!savedGame) return null
 
   const { gameState, savedAt } = savedGame
@@ -38,7 +41,6 @@ export function ContinueGameDialog({
 
   // Format saved date
   const savedDate = new Date(savedAt)
-  const now = new Date()
   const isToday = savedDate.toDateString() === now.toDateString()
   const isYesterday =
     savedDate.toDateString() === new Date(now.getTime() - 86400000).toDateString()

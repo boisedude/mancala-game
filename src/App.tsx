@@ -1,4 +1,3 @@
-import { Route, Routes } from 'react-router-dom'
 import { ErrorBoundary, FallbackProps } from 'react-error-boundary'
 import MancalaGame from './pages/MancalaGame'
 
@@ -24,9 +23,7 @@ function ErrorFallback({ error }: FallbackProps) {
 function App() {
   return (
     <ErrorBoundary FallbackComponent={ErrorFallback}>
-      <Routes>
-        <Route path="/" element={<MancalaGame />} />
-      </Routes>
+      <MancalaGame />
     </ErrorBoundary>
   )
 }

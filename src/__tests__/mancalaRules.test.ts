@@ -702,17 +702,16 @@ describe('mancalaRules', () => {
     it('should handle game that ends in a tie', () => {
       // Each player has exactly 24 stones total
       const board: Board = {
-        pits: [1, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 1, 23],
+        pits: [0, 0, 0, 0, 0, 1, 23, 0, 0, 0, 0, 0, 1, 23],
       }
 
-      // Player 1 plays, then game ends
-      const { board: newBoard } = executeMove(board, 0, 1)
+      // Player 1 sows the last stone into the store, emptying their side
+      const { board: newBoard } = executeMove(board, 5, 1)
 
-      if (isGameOver(newBoard)) {
-        const { winner } = finalizeGame(newBoard)
-        // Both should have 24 stones
-        expect(winner).toBeNull()
-      }
+      expect(isGameOver(newBoard)).toBe(true)
+      const { winner } = finalizeGame(newBoard)
+      // Both end on 24 stones
+      expect(winner).toBeNull()
     })
 
     it('should correctly sequence extra turns', () => {

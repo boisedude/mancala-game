@@ -72,33 +72,30 @@ export default function MancalaGame() {
   const [showTutorial, setShowTutorial] = useState(false)
   const [showHowToPlay, setShowHowToPlay] = useState(false)
   const [welcomeOpen, setWelcomeOpen] = useState(false)
-  const [showContinueDialog, setShowContinueDialog] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
-  const [savedGameData, setSavedGameData] = useState<SavedGame | null>(null)
-  const [gameStartTime, setGameStartTime] = useState<number>(0)
-  const [highestCaptureThisGame, setHighestCaptureThisGame] = useState(0)
-  const [maxDeficitThisGame, setMaxDeficitThisGame] = useState(0)
-  const [isStartingGame, setIsStartingGame] = useState(false)
-  const [ariaMessage, setAriaMessage] = useState<string>('')
-  const [ariaPriority, setAriaPriority] = useState<'polite' | 'assertive'>('polite')
-
-  // Check for saved game on mount
-  useEffect(() => {
+  // A saved game is offered once, on load. ?character= decides the opponent: a saved game
+  // against someone else is not offered, so the opponent shown always matches the link.
+  const [savedGameData, setSavedGameData] = useState<SavedGame | null>(() => {
     const saved = loadGame()
-    // ?character= decides the opponent. A saved game against someone else is not offered,
-    // so the opponent shown always matches the link the player followed.
+    if (!saved) return null
     const urlDifficulty = getDifficultyFromUrl()
     const matchesLink =
-      !saved ||
       saved.gameState.mode !== 'vsAI' ||
       urlDifficulty === null ||
       saved.gameState.difficulty === urlDifficulty
-    if (saved && matchesLink) {
-      setSavedGameData(saved)
-      setShowContinueDialog(true)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []) // Only run on mount
+    return matchesLink ? saved : null
+  })
+  const [showContinueDialog, setShowContinueDialog] = useState(() => savedGameData !== null)
+  const [gameStartTime, setGameStartTime] = useState<number>(() => Date.now())
+  const [gameDuration, setGameDuration] = useState(0)
+  // Worst deficit this game, for the comeback achievement; read only when the game ends
+  const maxDeficitRef = useRef(0)
+  // Largest single capture by either side, read off the moves that stand (an undone move drops out)
+  const highestCaptureThisGame = gameState.moveHistory.reduce(
+    (best, move) => Math.max(best, move.capturedStones ?? 0),
+    0
+  )
+  const [isStartingGame, setIsStartingGame] = useState(false)
 
   // First visit only: show the welcome dialog once. Never auto-open it when the
   // page was loaded with ?character= (the arcade sends players straight to a match).
@@ -125,47 +122,30 @@ export default function MancalaGame() {
     return () => clearTimeout(timer)
   }, [showContinueDialog])
 
-  // Track game start time
-  useEffect(() => {
-    if (gameState.status === 'playing') {
-      setGameStartTime(Date.now())
-      setHighestCaptureThisGame(0)
-      setMaxDeficitThisGame(0)
-    }
-  }, [gameState.status])
+  // A fresh game (no moves yet) restarts the clock and the deficit tracking
+  const beginGameTracking = () => {
+    setGameStartTime(Date.now())
+    maxDeficitRef.current = 0
+  }
 
   // Track score deficit during gameplay
   useEffect(() => {
     if (gameState.status === 'playing') {
-      const playerScore = gameState.board.pits[P1_STORE]
-      const opponentScore = gameState.board.pits[P2_STORE]
-      const deficit = opponentScore - playerScore
-      if (deficit > maxDeficitThisGame) {
-        setMaxDeficitThisGame(deficit)
-      }
+      const deficit = gameState.board.pits[P2_STORE] - gameState.board.pits[P1_STORE]
+      maxDeficitRef.current = Math.max(maxDeficitRef.current, deficit)
     }
-  }, [gameState.status, gameState.board.pits, maxDeficitThisGame])
+  }, [gameState.status, gameState.board.pits])
 
-  // Track highest capture, play sounds, and announce moves
+  // Play sounds and track achievements for each move
   useEffect(() => {
     if (gameState.lastMove) {
-      const movePlayer =
-        gameState.lastMove.player === 1
-          ? playerName
-          : gameState.mode === 'vsHuman'
-            ? 'Player 2'
-            : character.name
-      let announcement = ''
-
-      // Play capture sound, track achievement, and announce
+      // Capture sound and achievement
       if (gameState.lastMove.capturedStones) {
         playSound('capture')
-        setHighestCaptureThisGame(prev => Math.max(prev, gameState.lastMove!.capturedStones || 0))
         // Track capture for achievements (only for player 1)
         if (gameState.lastMove.player === 1) {
           trackCapture(gameState.lastMove.capturedStones)
         }
-        announcement = `${movePlayer} captured ${gameState.lastMove.capturedStones} stone${gameState.lastMove.capturedStones !== 1 ? 's' : ''}.`
         // End extra turn chain when a capture happens
         endExtraTurnChain()
       }
@@ -176,42 +156,15 @@ export default function MancalaGame() {
         if (gameState.lastMove.player === 1) {
           trackExtraTurn()
         }
-        announcement = `${movePlayer} gets an extra turn!`
       }
       // Play regular drop sound and announce
       else {
         playSound('drop')
-        announcement = `${movePlayer} made a move.`
         // End extra turn chain when a regular move happens
         endExtraTurnChain()
       }
-
-      // Add turn information
-      if (gameState.status === 'playing') {
-        const nextPlayer =
-          gameState.currentPlayer === 1
-            ? playerName
-            : gameState.mode === 'vsHuman'
-              ? 'Player 2'
-              : character.name
-        announcement += ` It's now ${nextPlayer}'s turn.`
-      }
-
-      setAriaMessage(announcement)
-      setAriaPriority('polite')
     }
-  }, [
-    gameState.lastMove,
-    gameState.currentPlayer,
-    gameState.status,
-    gameState.mode,
-    playerName,
-    playSound,
-    trackCapture,
-    trackExtraTurn,
-    endExtraTurnChain,
-    character,
-  ])
+  }, [gameState.lastMove, playSound, trackCapture, trackExtraTurn, endExtraTurnChain])
 
   // Auto-save game state after every move
   useEffect(() => {
@@ -220,23 +173,17 @@ export default function MancalaGame() {
     }
   }, [gameState, gameStartTime, highestCaptureThisGame, saveGame])
 
-  // Track if we've already handled the game over for this game
-  const [gameOverHandled, setGameOverHandled] = useState(false)
-
-  // Reset gameOverHandled when a new game starts
+  // Handle game over once per game: the ref is cleared whenever a game is under way
+  const gameOverHandledRef = useRef(false)
   useEffect(() => {
-    if (gameState.status === 'playing') {
-      setGameOverHandled(false)
+    if (gameState.status !== 'finished') {
+      gameOverHandledRef.current = false
+      return
     }
-  }, [gameState.status])
-
-  // Handle game over - only run once per game
-  useEffect(() => {
-    if (gameState.status === 'finished' && !gameOverHandled) {
-      setGameOverHandled(true)
+    if (!gameOverHandledRef.current) {
+      gameOverHandledRef.current = true
       const gameDuration = Math.floor((Date.now() - gameStartTime) / 1000)
       const playerWon = gameState.winner === 1
-      const playerScore = gameState.board.pits[P1_STORE]
       const opponentScore = gameState.board.pits[P2_STORE]
 
       // Play victory or defeat sound
@@ -253,23 +200,12 @@ export default function MancalaGame() {
       recordGame(playerWon, gameDuration, highestCaptureThisGame)
 
       // Track game result for achievements
-      trackGameResult(playerWon, gameDuration, opponentScore, maxDeficitThisGame)
+      trackGameResult(playerWon, gameDuration, opponentScore, maxDeficitRef.current)
 
       // Clear saved game when game is completed
       clearSavedGame()
 
-      // Announce game result
-      const winnerScore = Math.max(playerScore, opponentScore)
-      const loserScore = Math.min(playerScore, opponentScore)
-      const announcement =
-        gameState.winner === null
-          ? `Game over! It's a tie, ${playerScore} stones to ${opponentScore}.`
-          : `Game over! ${
-              playerWon ? playerName : gameState.mode === 'vsHuman' ? 'Player 2' : character.name
-            } wins with ${winnerScore} stones to ${loserScore}.`
-      setAriaMessage(announcement)
-      setAriaPriority('assertive')
-
+      setGameDuration(gameDuration)
       setShowVictory(true)
     }
   }, [
@@ -278,7 +214,6 @@ export default function MancalaGame() {
     gameState.board.pits,
     gameState.mode,
     gameState.winner,
-    gameOverHandled,
     character,
     recordGame,
     trackGameResult,
@@ -287,16 +222,13 @@ export default function MancalaGame() {
     vibrate,
     settings.showVictoryCelebration,
     gameStartTime,
-    playerName,
-    setAriaMessage,
-    setAriaPriority,
     highestCaptureThisGame,
-    maxDeficitThisGame,
   ])
 
   const handleNewGame = () => {
     setShowVictory(false)
     clearSavedGame() // Clear any saved game when starting new
+    beginGameTracking()
     resetGame()
   }
 
@@ -304,6 +236,7 @@ export default function MancalaGame() {
     setShowVictory(false)
     setIsStartingGame(true)
     setTimeout(() => {
+      beginGameTracking()
       startGame(gameState.mode, gameState.difficulty)
       setIsStartingGame(false)
     }, UI_TIMING.START_GAME_DELAY)
@@ -328,6 +261,7 @@ export default function MancalaGame() {
   const applySwitch = (mode: GameMode, difficulty: Difficulty) => {
     setShowVictory(false)
     clearSavedGame()
+    beginGameTracking()
     startGame(mode, difficulty)
   }
 
@@ -385,7 +319,7 @@ export default function MancalaGame() {
       // Restore the game state
       restoreGameState(savedGameData.gameState)
       setGameStartTime(savedGameData.gameStartTime)
-      setHighestCaptureThisGame(savedGameData.highestCaptureThisGame)
+      maxDeficitRef.current = 0
       setShowContinueDialog(false)
       setSavedGameData(null)
     }
@@ -478,6 +412,31 @@ export default function MancalaGame() {
   }
 
   const validMoves = inSetup ? [] : getValidMovesForCurrentPlayer()
+
+  // What the screen reader hears: the last move and whose turn it is, or the result
+  const nameOf = (player: 1 | 2) =>
+    player === 1 ? playerName : isVsHuman ? 'Player 2' : character.name
+  let ariaMessage = ''
+  let ariaPriority: 'polite' | 'assertive' = 'polite'
+  if (gameState.status === 'finished') {
+    const p1 = gameState.board.pits[P1_STORE]
+    const p2 = gameState.board.pits[P2_STORE]
+    ariaMessage =
+      gameState.winner === null
+        ? `Game over! It's a tie, ${p1} stones to ${p2}.`
+        : `Game over! ${nameOf(gameState.winner)} wins with ${Math.max(p1, p2)} stones to ${Math.min(p1, p2)}.`
+    ariaPriority = 'assertive'
+  } else if (gameState.lastMove) {
+    const move = gameState.lastMove
+    const mover = nameOf(move.player)
+    const captured = move.capturedStones ?? 0
+    ariaMessage = captured
+      ? `${mover} captured ${captured} stone${captured !== 1 ? 's' : ''}.`
+      : move.extraTurn
+        ? `${mover} gets an extra turn!`
+        : `${mover} made a move.`
+    ariaMessage += ` It's now ${nameOf(gameState.currentPlayer)}'s turn.`
+  }
 
   return (
     <div className="arcade-page">
@@ -615,7 +574,7 @@ export default function MancalaGame() {
         aiScore={gameState.board.pits[P2_STORE]}
         playerName={playerName}
         moveCount={gameState.moveHistory.length}
-        gameDuration={Math.floor((Date.now() - gameStartTime) / 1000)}
+        gameDuration={gameDuration}
         highestCapture={highestCaptureThisGame}
         onNewGame={handleNewGame}
         character={gameState.mode === 'vsAI' ? character : undefined}

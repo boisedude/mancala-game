@@ -1,21 +1,20 @@
 import { render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
 import type { GameState } from '@/types/mancala.types'
 
 let mockState: GameState
-jest.mock('@/hooks/useMancalaGame', () => ({
+vi.mock('@/hooks/useMancalaGame', () => ({
   useMancalaGame: () => ({
     gameState: mockState,
     isAIThinking: false,
     isAnimating: false,
-    startGame: jest.fn(),
-    makeMove: jest.fn(),
-    undoMove: jest.fn(),
-    resetGame: jest.fn(),
-    setDifficulty: jest.fn(),
-    setMode: jest.fn(),
+    startGame: vi.fn(),
+    makeMove: vi.fn(),
+    undoMove: vi.fn(),
+    resetGame: vi.fn(),
+    setDifficulty: vi.fn(),
+    setMode: vi.fn(),
     getValidMovesForCurrentPlayer: () => [],
-    restoreGameState: jest.fn(),
+    restoreGameState: vi.fn(),
   }),
 }))
 
@@ -40,11 +39,7 @@ function finished(over: Partial<GameState>): GameState {
 }
 
 function renderGame() {
-  return render(
-    <MemoryRouter>
-      <MancalaGame />
-    </MemoryRouter>
-  )
+  return render(<MancalaGame />)
 }
 
 describe('game over announcement', () => {

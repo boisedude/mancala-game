@@ -1,7 +1,7 @@
 # Mancala
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue.svg)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-blue.svg)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb.svg)](https://reactjs.org/)
 
 A feature-rich, browser-based Mancala game with AI opponents, achievements, custom SVG graphics, and smooth animations. Play the ancient African strategy game with modern web technology.
@@ -23,17 +23,16 @@ A feature-rich, browser-based Mancala game with AI opponents, achievements, cust
 
 ## Tech Stack
 
-- **React 19** with TypeScript 5.7
-- **Vite 5** - Fast development and optimized builds
-- **Tailwind CSS 3** + shadcn/ui component library
-- **React Router 7** - Client-side routing
-- **Jest + Playwright** - Unit and E2E testing
-- **ESLint + Prettier** - Code quality and formatting
+- **React 19** with TypeScript 7
+- **Vite 8** - Development server and production builds
+- **Tailwind CSS 4** + shadcn/ui component library
+- **Vitest + Playwright** - Unit and E2E testing
+- **oxlint + Prettier** - Linting and formatting
 
 ## Quick Start
 
 ### Prerequisites
-- Node.js v16 or higher
+- Node.js 24 or higher
 - npm
 
 ### Installation
@@ -133,7 +132,7 @@ src/
 npm run dev          # Start development server
 npm run build        # Build for production
 npm run preview      # Preview production build
-npm run lint         # Run ESLint
+npm run lint         # Run oxlint
 npm run format       # Format code with Prettier
 npm test             # Run unit tests
 npm run test:e2e     # Run E2E tests
@@ -159,7 +158,7 @@ Contributions are welcome! Please feel free to submit a Pull Request. For major 
 
 ### Development Guidelines
 
-1. Follow the existing code style (ESLint + Prettier are configured)
+1. Follow the existing code style (oxlint + Prettier are configured)
 2. Add tests for new features
 3. Update documentation as needed
 4. Ensure all tests pass before submitting PR

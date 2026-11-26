@@ -184,13 +184,14 @@ describe('engine finds forced moves', () => {
 describe('engine never returns an illegal move', () => {
   it('fuzz over random positions, sides and tiny budgets', () => {
     const rng = makeRng(4)
+    const noMoveCases: Array<() => unknown> = []
     for (let t = 0; t < 300; t++) {
       const pos = rng() < 0.5 ? randomPlayout(rng, Math.floor(rng() * 50)) : null
       const board = pos ? pos.board : randomScatter(rng)
       for (const player of [1, 2] as Player[]) {
         const legal = getValidMoves(board, player)
         if (legal.length === 0) {
-          expect(() => searchBestMove(board, player, { maxDepth: 2 })).toThrow()
+          noMoveCases.push(() => searchBestMove(board, player, { maxDepth: 2 }))
           continue
         }
         const r = searchBestMove(board, player, {
@@ -202,6 +203,7 @@ describe('engine never returns an illegal move', () => {
         expect(r.depth >= 1 || legal.length === 1).toBe(true)
       }
     }
+    for (const search of noMoveCases) expect(search).toThrow('No valid moves available')
   })
 
   it('a zero budget still completes depth 1', () => {
