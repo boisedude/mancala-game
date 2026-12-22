@@ -50,7 +50,7 @@ export function HowToPlayDialog({
               Each player has six pits and one store. Every pit starts with four stones. Your pits are
               the row nearest you, and your store, labelled You, is on the right. On a narrow phone the
               board stands up: your pits run down the right-hand side and your store is at the top. You
-              go first: play any of your pits to start.
+              start the first game: play any of your pits. After that you take turns to start.
             </p>
           </Section>
 

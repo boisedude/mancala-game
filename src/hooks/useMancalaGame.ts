@@ -14,16 +14,17 @@ import {
 import { buildSowFrames, framesDuration } from '@/lib/sowing'
 import type { SowFrame } from '@/lib/sowing'
 import { requestAIMove } from '@/lib/aiClient'
+import { nextStarter } from '@shared/savedGame'
 
 /** The opponent's reply never lands sooner than this after the move it answers */
 const MIN_REPLY_MS = 600
 /** A breath between the last stone landing and the opponent's stones lifting */
 const REPLY_PAUSE_MS = 150
 
-function freshState(mode: GameMode, difficulty: Difficulty): GameState {
+function freshState(mode: GameMode, difficulty: Difficulty, starter: Player = 1): GameState {
   return {
     board: createInitialBoard(),
-    currentPlayer: 1,
+    currentPlayer: starter,
     // The board is playable straight away; the first pit played starts the game
     status: 'playing',
     winner: null,
@@ -194,8 +195,12 @@ export function useMancalaGame(stepMs: number = 125, initialDifficulty: Difficul
   }, [])
 
   const resetGame = useCallback(() => {
-    startGame(stateRef.current.mode, stateRef.current.difficulty)
-  }, [startGame])
+    const last = stateRef.current
+    stopSowing()
+    commit(
+      freshState(last.mode, last.difficulty, nextStarter({ ...last, mode: last.mode === 'vsAI' ? 'pvc' : 'pvp' }))
+    )
+  }, [commit, stopSowing])
 
   const setDifficulty = useCallback(
     (difficulty: Difficulty) => commit({ ...stateRef.current, difficulty }),
