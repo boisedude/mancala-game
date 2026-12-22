@@ -32,7 +32,7 @@ export function LeaderboardDialog({
   const [confirmingReset, setConfirmingReset] = useState(false)
 
   const formatTime = (seconds: number) => {
-    if (seconds === Infinity) return 'N/A'
+    if (seconds === Infinity) return 'None yet'
     const mins = Math.floor(seconds / 60)
     const secs = seconds % 60
     return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`
@@ -82,6 +82,7 @@ export function LeaderboardDialog({
           <div className="space-y-2">
             <StatRow label="Wins" value={stats.wins} />
             <StatRow label="Losses" value={stats.losses} />
+            <StatRow label="Draws" value={stats.totalGamesPlayed - stats.wins - stats.losses} />
             <StatRow label="Win rate" value={`${winRate}%`} />
             <StatRow label="Games played" value={stats.totalGamesPlayed} />
             <StatRow label="Current streak" value={`${stats.winStreak} wins`} />

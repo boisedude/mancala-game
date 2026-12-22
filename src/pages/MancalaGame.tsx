@@ -62,9 +62,7 @@ export default function MancalaGame() {
   const { character } = useCharacterSelection(gameState.difficulty)
   const {
     recentlyUnlocked,
-    trackCapture,
-    trackExtraTurn,
-    endExtraTurnChain,
+    trackMove,
     trackGameResult,
     achievements,
   } = useAchievements()
@@ -146,25 +144,26 @@ export default function MancalaGame() {
   useEffect(() => {
     if (!lastMove || isAnimating || handledMovesRef.current.has(lastMove)) return
     handledMovesRef.current.add(lastMove)
-    if (lastMove.capturedStones) {
-      playSound('capture')
-      if (lastMove.player === 1) trackCapture(lastMove.capturedStones)
-      endExtraTurnChain()
-    } else if (lastMove.extraTurn) {
-      playSound('extraTurn')
-      if (lastMove.player === 1) trackExtraTurn()
-    } else {
-      playSound('drop')
-      endExtraTurnChain()
-    }
-  }, [lastMove, isAnimating, playSound, trackCapture, trackExtraTurn, endExtraTurnChain])
+    playSound(lastMove.capturedStones ? 'capture' : lastMove.extraTurn ? 'extraTurn' : 'drop')
+    if (gameState.mode !== 'vsAI' || lastMove.player !== 1) return
+    // Counted back through the moves that stand, so undoing and replaying a move adds nothing
+    const lastOther = gameState.moveHistory.map(m => m.player === 1 && !!m.extraTurn).lastIndexOf(false)
+    trackMove(gameState.moveHistory.length - 1 - lastOther, lastMove.capturedStones ?? 0)
+  }, [lastMove, isAnimating, playSound, trackMove, gameState.mode, gameState.moveHistory])
 
-  // Auto-save the game after every move
+  // Auto-save the game after every move. Undoing back to the start drops the save;
+  // a save still waiting on the Continue question is left alone.
+  const savedThisGameRef = useRef(false)
   useEffect(() => {
-    if (gameState.status === 'playing' && gameState.moveHistory.length > 0) {
+    if (gameState.status !== 'playing') return
+    if (gameState.moveHistory.length > 0) {
       saveGame(gameState, gameStartTime, highestCaptureThisGame)
+      savedThisGameRef.current = true
+    } else if (savedThisGameRef.current) {
+      clearSavedGame()
+      savedThisGameRef.current = false
     }
-  }, [gameState, gameStartTime, highestCaptureThisGame, saveGame])
+  }, [gameState, gameStartTime, highestCaptureThisGame, saveGame, clearSavedGame])
 
   // Game over, once per game and after the last stones have landed: sound, stats, achievements
   const gameOverHandledRef = useRef(false)
@@ -176,30 +175,37 @@ export default function MancalaGame() {
     }
     if (isAnimating || gameOverHandledRef.current) return
     gameOverHandledRef.current = true
-    const playerWon = gameState.winner === 1
-    if (playerWon) {
-      playSound('victory')
-      if (settings.showVictoryCelebration) vibrate('success')
-    } else {
+    const { winner } = gameState
+    if (winner === 2 && gameState.mode === 'vsAI') {
       playSound('defeat')
       vibrate('error')
+    } else if (winner !== null) {
+      playSound('victory')
+      vibrate('success')
     }
-    recordGame(playerWon, gameDuration, highestCaptureThisGame)
-    trackGameResult(playerWon, gameDuration, gameState.board.pits[P2_STORE], maxDeficitRef.current)
+    // Stats and achievements are the player's record against the characters
+    if (gameState.mode === 'vsAI') {
+      const captures = gameState.moveHistory.filter(m => m.player === 1).map(m => m.capturedStones ?? 0)
+      recordGame(winner === 1 ? 'win' : winner === 2 ? 'loss' : 'draw', gameDuration, Math.max(0, ...captures))
+      trackGameResult({
+        won: winner === 1,
+        duration: gameDuration,
+        opponentScore: gameState.board.pits[P2_STORE],
+        maxDeficit: maxDeficitRef.current,
+        stonesCaptured: captures.reduce((sum, n) => sum + n, 0),
+      })
+    }
     clearSavedGame()
   }, [
     finished,
     isAnimating,
-    gameState.winner,
-    gameState.board.pits,
+    gameState,
     gameDuration,
-    highestCaptureThisGame,
     recordGame,
     trackGameResult,
     clearSavedGame,
     playSound,
     vibrate,
-    settings.showVictoryCelebration,
   ])
 
   // Hint: Bentley's choice for the human's move. It belongs to one board, so it clears itself
@@ -261,6 +267,15 @@ export default function MancalaGame() {
       return
     }
     startFresh(mode, difficulty)
+  }
+
+  // The N key: a stray press must not throw a game away
+  const requestNewGame = () => {
+    if (gameState.status === 'playing' && gameState.moveHistory.length > 0) {
+      setPendingSwitch({ mode: gameState.mode, difficulty: gameState.difficulty, title: 'Start a new game?' })
+    } else {
+      handleNewGame()
+    }
   }
 
   const handleDifficultyChange = (difficulty: Difficulty) => {
@@ -356,7 +371,7 @@ export default function MancalaGame() {
   const { activePit } = useKeyboardControls({
     onPitSelect: handleMakeMove,
     onUndo: handleUndo,
-    onNewGame: handleNewGame,
+    onNewGame: requestNewGame,
     onShowHelp: () => setShowKeyboardHelp(true),
     onHint: gameState.mode === 'vsAI' ? handleHint : undefined,
     validMoves: playable,

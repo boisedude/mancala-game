@@ -122,9 +122,11 @@ export function Board({
         data-active={activePit === pitIndex || undefined}
         data-landing-preview={previewFor !== null && preview?.lastPit === pitIndex ? 'true' : undefined}
         style={placement(pitIndex)}
-        disabled={!isPlayable}
+        // Not the disabled attribute: that would drop keyboard focus after every move
+        aria-disabled={!isPlayable}
+        tabIndex={isPlayable ? 0 : -1}
         aria-label={label}
-        onClick={() => onPitClick(pitIndex)}
+        onClick={() => isPlayable && onPitClick(pitIndex)}
         onPointerEnter={event => event.pointerType === 'mouse' && setPreviewPit(pitIndex)}
         onPointerLeave={() => setPreviewPit(current => (current === pitIndex ? null : current))}
         onFocus={() => setPreviewPit(pitIndex)}

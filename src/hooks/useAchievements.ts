@@ -11,9 +11,6 @@ import { UI_TIMING } from '@/lib/constants'
 const DEFAULT_PROGRESS: AchievementProgress = {
   totalStonesCaptured: 0,
   currentWinStreak: 0,
-  maxCaptureInSingleMove: 0,
-  currentExtraTurnChain: 0,
-  maxExtraTurnChain: 0,
 }
 
 /**
@@ -204,97 +201,32 @@ export function useAchievements() {
   }, [updateProgressAchievements])
 
   /**
-   * Track a capture
+   * Achievements earned by a single move: how many extra turns in a row the
+   * player now has, and how many stones the move captured.
    */
-  const trackCapture = useCallback((stones: number) => {
-    setProgress(prev => {
-      const updated = {
-        ...prev,
-        totalStonesCaptured: prev.totalStonesCaptured + stones,
-        maxCaptureInSingleMove: Math.max(prev.maxCaptureInSingleMove, stones),
-      }
-      return updated
-    })
-
-    // Check for perfect capture
-    if (stones >= 12) {
-      unlockAchievement('perfect_capture')
-    }
-  }, [unlockAchievement])
+  const trackMove = useCallback(
+    (extraTurnsInARow: number, captured: number) => {
+      if (captured >= 12) unlockAchievement('perfect_capture')
+      if (extraTurnsInARow >= 3) unlockAchievement('chain_master')
+    },
+    [unlockAchievement]
+  )
 
   /**
-   * Track an extra turn
-   */
-  const trackExtraTurn = useCallback(() => {
-    setProgress(prev => {
-      const newChain = prev.currentExtraTurnChain + 1
-      const newMax = Math.max(prev.maxExtraTurnChain, newChain)
-
-      // Check for chain master (3+ in a row)
-      if (newChain >= 3) {
-        unlockAchievement('chain_master')
-      }
-
-      return {
-        ...prev,
-        currentExtraTurnChain: newChain,
-        maxExtraTurnChain: newMax,
-      }
-    })
-  }, [unlockAchievement])
-
-  /**
-   * End current extra turn chain
-   */
-  const endExtraTurnChain = useCallback(() => {
-    setProgress(prev => ({
-      ...prev,
-      currentExtraTurnChain: 0,
-    }))
-  }, [])
-
-  /**
-   * Track a game result
+   * Track a finished game against a character. Running totals change only here,
+   * so a move that was undone never counts.
    */
   const trackGameResult = useCallback(
-    (won: boolean, gameDuration: number, opponentScore: number, maxDeficit: number) => {
-      if (won) {
-        // First win
-        unlockAchievement('first_win')
-
-        // Update win streak
-        setProgress(prev => ({
-          ...prev,
-          currentWinStreak: prev.currentWinStreak + 1,
-        }))
-
-        // Speed demon
-        if (gameDuration < 60) {
-          unlockAchievement('speed_demon')
-        }
-
-        // Comeback king
-        if (maxDeficit >= 10) {
-          unlockAchievement('comeback_king')
-        }
-
-        // Perfect game
-        if (opponentScore < 10) {
-          unlockAchievement('perfect_game')
-        }
-      } else {
-        // Reset win streak on loss
-        setProgress(prev => ({
-          ...prev,
-          currentWinStreak: 0,
-        }))
-      }
-
-      // Reset extra turn chain for new game
+    (game: { won: boolean; duration: number; opponentScore: number; maxDeficit: number; stonesCaptured: number }) => {
       setProgress(prev => ({
-        ...prev,
-        currentExtraTurnChain: 0,
+        totalStonesCaptured: prev.totalStonesCaptured + game.stonesCaptured,
+        currentWinStreak: game.won ? prev.currentWinStreak + 1 : 0,
       }))
+      if (!game.won) return
+      unlockAchievement('first_win')
+      if (game.duration < 60) unlockAchievement('speed_demon')
+      if (game.maxDeficit >= 10) unlockAchievement('comeback_king')
+      if (game.opponentScore < 10) unlockAchievement('perfect_game')
     },
     [unlockAchievement]
   )
@@ -325,9 +257,7 @@ export function useAchievements() {
     achievements,
     recentlyUnlocked,
     progress,
-    trackCapture,
-    trackExtraTurn,
-    endExtraTurnChain,
+    trackMove,
     trackGameResult,
     resetAchievements,
     getUnlockedAchievements,

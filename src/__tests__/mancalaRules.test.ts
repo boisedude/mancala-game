@@ -3,7 +3,6 @@
 import {
   createInitialBoard,
   executeMove,
-  executeMoveAnimated,
   isValidMove,
   isGameOver,
   finalizeGame,
@@ -13,7 +12,6 @@ import {
   getPlayerPits,
   getOppositePit,
   isPitOwnedBy,
-  calculateScore,
   simulateMove,
   P1_PITS,
   P2_PITS,
@@ -483,41 +481,6 @@ describe('mancalaRules', () => {
     })
   })
 
-  describe('calculateScore', () => {
-    it('should return positive score when player is ahead', () => {
-      const board: Board = {
-        pits: [0, 0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 0, 18],
-      }
-
-      expect(calculateScore(board, 1)).toBe(12) // 30 - 18
-    })
-
-    it('should return negative score when player is behind', () => {
-      const board: Board = {
-        pits: [0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 30],
-      }
-
-      expect(calculateScore(board, 1)).toBe(-12) // 18 - 30
-    })
-
-    it('should return zero for tied stores', () => {
-      const board: Board = {
-        pits: [0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 24],
-      }
-
-      expect(calculateScore(board, 1)).toBe(0)
-      expect(calculateScore(board, 2)).toBe(0)
-    })
-
-    it('should calculate score from player 2 perspective correctly', () => {
-      const board: Board = {
-        pits: [0, 0, 0, 0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 30],
-      }
-
-      expect(calculateScore(board, 2)).toBe(12) // 30 - 18
-    })
-  })
-
   describe('simulateMove', () => {
     it('should predict affected pits without modifying board', () => {
       const board = createInitialBoard()
@@ -590,75 +553,6 @@ describe('mancalaRules', () => {
 
       expect(result.extraTurn).toBe(true)
       expect(result.lastPit).toBe(P2_STORE)
-    })
-  })
-
-  describe('executeMoveAnimated', () => {
-    it('should return multiple steps for animation', () => {
-      const board = createInitialBoard()
-
-      const { steps } = executeMoveAnimated(board, 0, 1)
-
-      // Should have at least 2 steps: pickup + distribution steps
-      expect(steps.length).toBeGreaterThan(1)
-    })
-
-    it('should have first step with empty source pit', () => {
-      const board = createInitialBoard()
-
-      const { steps } = executeMoveAnimated(board, 0, 1)
-
-      // First step should show the pit being emptied
-      expect(steps[0].pits[0]).toBe(0)
-    })
-
-    it('should have final step matching executeMove result', () => {
-      const board = createInitialBoard()
-
-      const { board: regularResult } = executeMove(board, 0, 1)
-      const { steps } = executeMoveAnimated(board, 0, 1)
-
-      const finalStep = steps[steps.length - 1]
-      expect(finalStep.pits).toEqual(regularResult.pits)
-    })
-
-    it('should produce same move info as executeMove', () => {
-      const board = createInitialBoard()
-
-      const { move: regularMove } = executeMove(board, 0, 1)
-      const { finalMove: animatedMove } = executeMoveAnimated(board, 0, 1)
-
-      expect(animatedMove.player).toBe(regularMove.player)
-      expect(animatedMove.pitIndex).toBe(regularMove.pitIndex)
-      expect(animatedMove.extraTurn).toBe(regularMove.extraTurn)
-      expect(animatedMove.capturedStones).toBe(regularMove.capturedStones)
-      expect(animatedMove.affectedPits).toEqual(regularMove.affectedPits)
-    })
-
-    it('should add extra step for capture', () => {
-      const board = createInitialBoard()
-      board.pits[0] = 1
-      board.pits[1] = 0
-      board.pits[11] = 5
-
-      const { steps, finalMove } = executeMoveAnimated(board, 0, 1)
-
-      // Should have: pickup, drop, capture = 3 steps
-      expect(steps.length).toBe(3)
-      expect(finalMove.capturedStones).toBe(6)
-      // Final step should show capture completed
-      expect(steps[steps.length - 1].pits[1]).toBe(0)
-      expect(steps[steps.length - 1].pits[11]).toBe(0)
-      expect(steps[steps.length - 1].pits[P1_STORE]).toBe(6)
-    })
-
-    it('should work correctly for player 2', () => {
-      const board = createInitialBoard()
-
-      const { steps, finalMove } = executeMoveAnimated(board, 7, 2)
-
-      expect(finalMove.player).toBe(2)
-      expect(steps[0].pits[7]).toBe(0)
     })
   })
 

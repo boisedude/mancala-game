@@ -68,18 +68,17 @@ export function useMancalaGame(stepMs: number = 125, initialDifficulty: Difficul
         next = { ...prev, board: finalBoard, status: 'finished', winner, moveHistory, lastMove: move, undoState: null }
       } else {
         const other: Player = prev.currentPlayer === 1 ? 2 : 1
-        // Undo takes back the player's last move together with any replies to it
+        // Undo takes back the player's last move together with any replies to it.
+        // With two players, either can take back the move just made.
         const undoState =
-          prev.currentPlayer === 1
+          prev.currentPlayer === 1 || prev.mode === 'vsHuman'
             ? {
                 board: prev.board,
                 currentPlayer: prev.currentPlayer,
                 lastMove: prev.lastMove,
                 moveCount: prev.moveHistory.length,
               }
-            : prev.mode === 'vsAI'
-              ? prev.undoState
-              : null
+            : prev.undoState
         next = {
           ...prev,
           board,

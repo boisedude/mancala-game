@@ -4,23 +4,14 @@ import { useState, useEffect, useCallback } from 'react'
 import { STORAGE_KEYS } from '@/lib/storageKeys'
 
 export type AnimationSpeed = 'off' | 'fast' | 'normal' | 'slow'
-export type HintLevel = 'off' | 'basic' | 'advanced'
 
 export interface GameSettings {
   animationSpeed: AnimationSpeed
-  showMoveHistory: boolean
-  showGameStats: boolean
-  showMoveHints: HintLevel
-  showVictoryCelebration: boolean
   hapticFeedback: boolean
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
   animationSpeed: 'normal',
-  showMoveHistory: false,
-  showGameStats: true,
-  showMoveHints: 'off',
-  showVictoryCelebration: true,
   hapticFeedback: true,
 }
 

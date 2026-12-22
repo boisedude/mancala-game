@@ -179,15 +179,6 @@ export function finalizeGame(board: Board): { board: Board; winner: Player | nul
 }
 
 /**
- * Calculates score for a player (for AI evaluation)
- */
-export function calculateScore(board: Board, player: Player): number {
-  const playerStore = getPlayerStore(player)
-  const opponentStore = getOpponentStore(player)
-  return board.pits[playerStore] - board.pits[opponentStore]
-}
-
-/**
  * Simulates a move to preview the result without executing it
  * Returns which pits will receive stones and move info
  */
@@ -247,77 +238,4 @@ export function simulateMove(
     capturedStones,
     willCapture,
   }
-}
-
-/**
- * Creates step-by-step board states for animated move execution
- * Returns an array of board states showing each stone being placed
- */
-export function executeMoveAnimated(
-  board: Board,
-  pitIndex: number,
-  player: Player
-): {
-  steps: Board[]
-  finalMove: Move
-} {
-  const steps: Board[] = []
-  const currentPits = [...board.pits]
-
-  // Pick up stones
-  let stones = currentPits[pitIndex]
-  currentPits[pitIndex] = 0
-  steps.push({ pits: [...currentPits] })
-
-  let currentPit = pitIndex
-  const opponentStore = getOpponentStore(player)
-  const playerStore = getPlayerStore(player)
-  const affectedPits: number[] = []
-
-  // Distribute stones counter-clockwise, one at a time
-  while (stones > 0) {
-    currentPit = (currentPit + 1) % 14
-
-    // Skip opponent's store
-    if (currentPit === opponentStore) continue
-
-    currentPits[currentPit]++
-    affectedPits.push(currentPit)
-    stones--
-
-    // Add a step for each stone placed
-    steps.push({ pits: [...currentPits] })
-  }
-
-  // Check for capture
-  let capturedStones = 0
-  const lastPit = currentPit
-  const isOwnPit = isPitOwnedBy(lastPit, player)
-  const isEmptyBeforeDrop = currentPits[lastPit] === 1
-  const oppositePit = getOppositePit(lastPit)
-
-  if (isOwnPit && isEmptyBeforeDrop && lastPit !== playerStore && currentPits[oppositePit] > 0) {
-    // Capture own stone + opposite stones
-    capturedStones = currentPits[lastPit] + currentPits[oppositePit]
-    currentPits[playerStore] += capturedStones
-    currentPits[lastPit] = 0
-    currentPits[oppositePit] = 0
-
-    // Add a step for the capture
-    steps.push({ pits: [...currentPits] })
-  }
-
-  // Check for extra turn (last stone landed in own store)
-  const extraTurn = lastPit === playerStore
-
-  const finalMove: Move = {
-    player,
-    pitIndex,
-    capturedStones: capturedStones > 0 ? capturedStones : undefined,
-    extraTurn,
-    timestamp: Date.now(),
-    affectedPits,
-  }
-
-  return { steps, finalMove }
 }

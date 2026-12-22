@@ -32,7 +32,7 @@ export function ConfirmSwitchDialog({ open, title, onConfirm, onCancel }: Confir
             Start new game
           </Button>
           <Button onClick={onCancel} variant="ghost" className="h-11">
-            Cancel
+            Keep playing
           </Button>
         </DialogFooter>
       </DialogContent>

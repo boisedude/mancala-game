@@ -39,6 +39,8 @@ function getLeaderboardFromStorage(): LeaderboardEntry | null {
     if (!stored) return null
 
     const parsed = JSON.parse(stored)
+    // JSON has no Infinity: "no win yet" is stored as null
+    if (parsed && parsed.fastestWin === null) parsed.fastestWin = Infinity
 
     // Validate the parsed data structure
     if (isValidLeaderboardEntry(parsed)) {
@@ -117,12 +119,13 @@ export function useLeaderboard() {
   /**
    * Records a game result
    */
-  const recordGame = useCallback((won: boolean, gameDuration: number, highestCapture: number) => {
+  const recordGame = useCallback((result: 'win' | 'loss' | 'draw', gameDuration: number, highestCapture: number) => {
+    const won = result === 'win'
     setStats(prev => {
       const newStats: LeaderboardEntry = {
         ...prev,
         wins: won ? prev.wins + 1 : prev.wins,
-        losses: won ? prev.losses : prev.losses + 1,
+        losses: result === 'loss' ? prev.losses + 1 : prev.losses,
         winStreak: won ? prev.winStreak + 1 : 0,
         highestCapture: Math.max(prev.highestCapture, highestCapture),
         fastestWin: won ? Math.min(prev.fastestWin, gameDuration) : prev.fastestWin,

@@ -187,8 +187,8 @@ export function useKeyboardControls({
         return
       }
       if (target instanceof Element && target.closest('[role="dialog"], [role="menu"]')) return
-      // Enter and Space on a focused button press that button
-      if ((event.key === 'Enter' || event.key === ' ') && target instanceof HTMLButtonElement) return
+      // Enter and Space on a focused button or link belong to it
+      if ((event.key === 'Enter' || event.key === ' ') && target instanceof Element && target.closest('button, a')) return
 
       // Prevent default for game control keys
       if (

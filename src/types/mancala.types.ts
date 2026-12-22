@@ -74,7 +74,4 @@ export interface Achievement {
 export interface AchievementProgress {
   totalStonesCaptured: number
   currentWinStreak: number
-  maxCaptureInSingleMove: number
-  currentExtraTurnChain: number
-  maxExtraTurnChain: number
 }

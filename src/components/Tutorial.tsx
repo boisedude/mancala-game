@@ -1,6 +1,6 @@
 // Interactive tutorial component for teaching Mancala gameplay
 
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -26,7 +26,6 @@ interface TutorialStep {
   boardState: BoardType
   currentPlayer: Player
   validMovesOverride?: number[]
-  highlightPits?: number[]
   requireMove?: number
   autoAdvance?: boolean
 }
@@ -36,6 +35,10 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
   const [currentBoard, setCurrentBoard] = useState<BoardType>(createInitialBoard())
   const [currentPlayer, setCurrentPlayer] = useState<Player>(1)
   const [stepCompleted, setStepCompleted] = useState(false)
+
+  // Moves on by itself after a guided move; any other step change cancels it
+  const advanceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(advanceTimer.current), [])
 
   // Tutorial steps with custom board states
   const tutorialSteps: TutorialStep[] = useMemo(
@@ -57,7 +60,6 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
         boardState: createInitialBoard(),
         currentPlayer: 1,
         validMovesOverride: [2],
-        highlightPits: [2],
         requireMove: 2,
       },
       {
@@ -70,7 +72,6 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
         },
         currentPlayer: 1,
         validMovesOverride: [0],
-        highlightPits: [0],
         requireMove: 0,
       },
       {
@@ -83,7 +84,6 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
         },
         currentPlayer: 1,
         validMovesOverride: [1],
-        highlightPits: [1, 9],
         requireMove: 1,
       },
       {
@@ -114,6 +114,7 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
   // Initialize board when step changes
   const handleStepChange = useCallback(
     (newIndex: number) => {
+      clearTimeout(advanceTimer.current)
       const step = tutorialSteps[newIndex]
       setCurrentStepIndex(newIndex)
       setCurrentBoard(step.boardState)
@@ -123,14 +124,20 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
     [tutorialSteps]
   )
 
+  // Closed for any reason, it starts from the first step next time
+  const close = useCallback(() => {
+    handleStepChange(0)
+    onOpenChange(false)
+  }, [handleStepChange, onOpenChange])
+
   const handleNext = useCallback(() => {
     if (currentStepIndex < tutorialSteps.length - 1) {
       handleStepChange(currentStepIndex + 1)
     } else {
       onComplete()
-      onOpenChange(false)
+      close()
     }
-  }, [currentStepIndex, tutorialSteps.length, handleStepChange, onComplete, onOpenChange])
+  }, [currentStepIndex, tutorialSteps.length, handleStepChange, onComplete, close])
 
   const handlePrevious = useCallback(() => {
     if (currentStepIndex > 0) {
@@ -154,9 +161,7 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
 
       // Show the result briefly before advancing
       if (currentStep.requireMove !== undefined) {
-        setTimeout(() => {
-          handleNext()
-        }, 2000)
+        advanceTimer.current = setTimeout(handleNext, 2000)
       }
     },
     [currentBoard, currentPlayer, currentStep, handleNext]
@@ -169,12 +174,8 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
     return getValidMoves(currentBoard, currentPlayer)
   }, [currentStep, currentBoard, currentPlayer])
 
-  const handleSkipTutorial = useCallback(() => {
-    onOpenChange(false)
-  }, [onOpenChange])
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={next => !next && close()}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="text-xl">{currentStep.title}</DialogTitle>
@@ -201,7 +202,7 @@ export function Tutorial({ open, onOpenChange, onComplete }: TutorialProps) {
 
         {/* Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-          <Button onClick={handleSkipTutorial} variant="ghost" className="h-11">
+          <Button onClick={close} variant="ghost" className="h-11">
             Skip tutorial
           </Button>
 
